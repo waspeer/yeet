@@ -58,7 +58,6 @@ input[readonly]{background:#fff}
 @media (max-width:480px),(pointer:coarse){
 body{padding-top:68px}
 .account-button{width:44px;height:44px}
-.account-button svg{width:24px;height:24px}
 .menu-info,.menu .menu-item{min-height:44px;padding:14px 16px}
 }
 @media (pointer:coarse){.drag-hint,#choose-folder{display:none}}
@@ -67,7 +66,7 @@ body{padding-top:68px}
 
 /**
  * A person's head and shoulders on an 8 × 8 pixel grid, in the button's
- * colour: drawn at 16 px (2×), 24 px on a phone (3×), so it stays crisp. At
+ * colour, drawn at 16 px (2×) so it stays crisp, on a phone too. At
  * rest a 1 px white outline (CSS) keeps it readable on the dark and the light
  * parts of the background.
  */

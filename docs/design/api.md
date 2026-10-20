@@ -1840,7 +1840,7 @@ a normalized header. Following RFC 9110 §14:
   selection uploads is decided in `src/upload/selection.ts` (round 2C+2).
   `index.ts` adds `Cache-Control: no-store`.
 - **Account menu:** a small **Account** button at the top right of the
-  screen (at rest only its pixel icon, 8 × 8 drawn at 2×, 3× on a phone,
+  screen (at rest only its pixel icon, 8 × 8 drawn at 2×,
   with a 1 px white outline for the dark parts of the background; framed
   on hover and focus, black while open), outside the window (`layout()`'s optional `outside` HTML; the
   other pages pass none and are unchanged), opens a classic Mac menu
