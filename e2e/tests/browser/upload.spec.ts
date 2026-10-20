@@ -663,6 +663,12 @@ test.describe("upload page", () => {
       await expect(button).toHaveAttribute("aria-haspopup", "menu");
       await expect(button).toHaveAttribute("aria-expanded", "false");
       expect(await button.evaluate((el) => el.closest(".win") === null)).toBe(true);
+      // At rest just the icon: no background, border or shadow.
+      const rest = await button.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return [style.backgroundColor, style.borderTopColor, style.boxShadow];
+      });
+      expect(rest).toEqual(["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "none"]);
       const box = (await button.boundingBox())!;
       const win = (await page.locator(".win").boundingBox())!;
       const width = page.viewportSize()!.width;

@@ -41,9 +41,12 @@ input[readonly]{background:#fff}
 .note{text-align:center;color:#444;margin-top:8px;min-height:1em}
 .summary{text-align:center;line-height:1.8;margin-bottom:12px}
 .account{position:absolute;top:12px;right:12px;z-index:2}
-.account-button{width:30px;height:30px;padding:0;display:flex;align-items:center;justify-content:center;color:#000}
-.account-button svg{display:block}
-.account-button[aria-expanded=true]{background:#000;color:#fff}
+.account-button{width:30px;height:30px;padding:0;display:flex;align-items:center;justify-content:center;color:#000;background:transparent;border-color:transparent;box-shadow:none}
+.account-button svg{display:block;width:16px;height:16px;filter:drop-shadow(1px 0 0 #fff) drop-shadow(-1px 0 0 #fff) drop-shadow(0 1px 0 #fff) drop-shadow(0 -1px 0 #fff)}
+@media (hover:hover){.account-button:hover{background:#fff;border-color:#000;box-shadow:2px 2px 0 #000}}
+.account-button:focus-visible{background:#fff;border-color:#000;outline:2px solid #000;outline-offset:2px;box-shadow:2px 2px 0 #000,0 0 0 6px #fff}
+.account-button[aria-expanded=true]{background:#000;color:#fff;border-color:#000;box-shadow:2px 2px 0 #000}
+.account-button[aria-expanded=true] svg{filter:none}
 .menu{position:absolute;top:calc(100% + 6px);right:0;width:max-content;min-width:200px;max-width:calc(100vw - 24px);background:#fff;border:2px solid #000;box-shadow:3px 3px 0 #000;padding:4px 0}
 .menu-info{padding:4px 16px;line-height:16px;color:#444;overflow-wrap:anywhere}
 .menu-info strong{color:#000;font-weight:normal}
@@ -55,14 +58,20 @@ input[readonly]{background:#fff}
 @media (max-width:480px),(pointer:coarse){
 body{padding-top:68px}
 .account-button{width:44px;height:44px}
+.account-button svg{width:24px;height:24px}
 .menu-info,.menu .menu-item{min-height:44px;padding:14px 16px}
 }
 @media (pointer:coarse){.drag-hint,#choose-folder{display:none}}
 [hidden]{display:none!important}
 `.trim();
 
-/** A person's head and shoulders on a 16 × 16 pixel grid, in the button's colour. */
-const ACCOUNT_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" shape-rendering="crispEdges"><path fill="currentColor" d="M6 1h4v1h1v1h1v4h-1v1h-1v1H6V8H5V7H4V3h1V2h1zM3 11h10v1h1v3H2v-3h1z"/></svg>`;
+/**
+ * A person's head and shoulders on an 8 × 8 pixel grid, in the button's
+ * colour: drawn at 16 px (2×), 24 px on a phone (3×), so it stays crisp. At
+ * rest a 1 px white outline (CSS) keeps it readable on the dark and the light
+ * parts of the background.
+ */
+const ACCOUNT_ICON = `<svg viewBox="0 0 8 8" aria-hidden="true" focusable="false" shape-rendering="crispEdges"><path fill="currentColor" d="M3 0h2v1h1v2H5v1H3V3H2V1h1zM1 5h6v1h1v2H0V6h1z"/></svg>`;
 
 /**
  * The account menu, top right of the screen, outside the window: which yeet
