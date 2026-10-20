@@ -6,11 +6,13 @@
 
 import type { Route } from "@playwright/test";
 import {
+  accountButton,
   downloadSha256,
   expect,
   expectPhoneLayout,
   KiB,
   logIn,
+  openAccountMenu,
   randomFile,
   server,
   shareLink,
@@ -36,6 +38,29 @@ test.describe("upload page at phone width", () => {
     expect(url.startsWith(server.baseURL)).toBe(true);
     await expectPhoneLayout(page, "done");
     expect(await downloadSha256(url)).toEqual({ sha256: file.sha256, size: file.size });
+  });
+
+  test("the account menu fits the screen, closed and open, clear of the window", async ({
+    page,
+  }) => {
+    await logIn(page);
+    const button = accountButton(page);
+    await expectPhoneLayout(page, "menu closed");
+    const box = (await button.boundingBox())!;
+    const win = (await page.locator(".win").boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(375);
+    expect(box.y + box.height).toBeLessThanOrEqual(win.y);
+
+    await openAccountMenu(page);
+    await expectPhoneLayout(page, "menu open");
+    const menu = (await page.getByRole("menu", { name: "Account" }).boundingBox())!;
+    expect(menu.x).toBeGreaterThanOrEqual(0);
+    expect(menu.x + menu.width).toBeLessThanOrEqual(375);
+    for (const row of await page
+      .locator("#account-menu .menu-info, #account-menu .menu-item")
+      .all()) {
+      expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
   });
 
   test("the uploading and error states fit the screen", async ({ page, tmp }) => {

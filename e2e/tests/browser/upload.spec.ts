@@ -5,6 +5,7 @@
 
 import type { Page, Request, Route } from "@playwright/test";
 import {
+  accountButton,
   deleteUpload,
   downloadSha256,
   dropFile,
@@ -15,11 +16,14 @@ import {
   KiB,
   listUploads,
   logIn,
+  logOut,
   MiB,
+  openAccountMenu,
   pageStats,
   randomFile,
   readUploadMeta,
   resetStats,
+  server,
   serverLog,
   shareLink,
   sha256,
@@ -652,11 +656,121 @@ test.describe("upload page", () => {
     });
   });
 
-  test("Log out ends the session", async ({ page }) => {
-    await logIn(page);
-    await page.getByRole("button", { name: "Log out" }).click();
-    await expect(page.locator('input[name="token"]')).toBeVisible();
-    await page.goto("/upload");
-    await expect(page.locator('input[name="token"]')).toBeVisible();
+  test.describe("account menu", () => {
+    test("its button is outside the window, at the top right of the screen", async ({ page }) => {
+      await logIn(page);
+      const button = accountButton(page);
+      await expect(button).toHaveAttribute("aria-haspopup", "menu");
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+      expect(await button.evaluate((el) => el.closest(".win") === null)).toBe(true);
+      const box = (await button.boundingBox())!;
+      const win = (await page.locator(".win").boundingBox())!;
+      const width = page.viewportSize()!.width;
+      expect(box.y).toBeLessThan(40);
+      expect(width - (box.x + box.width)).toBeLessThan(40);
+      expect(box.x).toBeGreaterThanOrEqual(win.x + win.width);
+      // No Log out inside the window any more.
+      await expect(page.locator(".win").getByText("Log out")).toHaveCount(0);
+      await expect(page.locator('.win form[action="/logout"]')).toHaveCount(0);
+    });
+
+    test("opens and closes by click, Escape and a click outside", async ({ page }) => {
+      await logIn(page);
+      const button = accountButton(page);
+      const menu = page.getByRole("menu", { name: "Account" });
+      await expect(menu).toBeHidden();
+
+      await button.click();
+      await expect(menu).toBeVisible();
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+      await button.click();
+      await expect(menu).toBeHidden();
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+
+      await button.click();
+      await expect(menu).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+      await expect(button).toBeFocused();
+
+      await button.click();
+      await expect(menu).toBeVisible();
+      await page.mouse.click(10, page.viewportSize()!.height - 10);
+      await expect(menu).toBeHidden();
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+    });
+
+    test("works from the keyboard", async ({ page }) => {
+      await logIn(page);
+      const button = accountButton(page);
+      const logOutItem = page.getByRole("menuitem", { name: "Log out" });
+      await button.focus();
+      await page.keyboard.press("Enter");
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+      await expect(logOutItem).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(logOutItem).toBeFocused();
+      await page.keyboard.press("ArrowUp");
+      await expect(logOutItem).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(button).toBeFocused();
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+
+      await page.keyboard.press(" ");
+      await expect(logOutItem).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("menu", { name: "Account" })).toBeHidden();
+    });
+
+    test("shows this yeet's host and when the session ends", async ({ page }) => {
+      await logIn(page);
+      await openAccountMenu(page);
+      await expect(page.locator("#account-host")).toHaveText(new URL(page.url()).host);
+      await expect(page.getByRole("menu")).toContainText(
+        `Logged in to ${new URL(page.url()).host}`,
+      );
+
+      // 90 days from the login, as a local date (±1 day for the clock and time zone).
+      const shown = (await page.locator("#session-end").textContent())!.trim();
+      const candidates = await page.evaluate(() =>
+        [-1, 0, 1].map((days) =>
+          new Date(Date.now() + (90 + days) * 86_400_000).toLocaleDateString(undefined, {
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+          }),
+        ),
+      );
+      expect(candidates).toContain(shown);
+      const expires = Number(await page.locator("#session-end").getAttribute("data-expires"));
+      expect(Math.abs(expires - (Date.now() / 1000 + 90 * 86_400))).toBeLessThan(86_400);
+      await expect(page.getByRole("menu")).toContainText(`Session ends ${shown}`);
+      // Never the token or the cookie value.
+      const html = await page.content();
+      expect(html).not.toContain(server.token);
+      const [cookie] = await page.context().cookies();
+      expect(html).not.toContain(cookie!.value);
+    });
+
+    test("opens while an upload is running", async ({ page, tmp }) => {
+      const file = await randomFile(tmp, 300 * KiB, "busy.bin");
+      await logIn(page);
+      const held = await hold(page, (request) => isPart(request));
+      await choose(page, "input", file.path);
+      await eventually(() => held.length > 0, { message: "a part request" });
+      await openAccountMenu(page);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("menu", { name: "Account" })).toBeHidden();
+      await expect(page.locator("#state-uploading")).toBeVisible();
+    });
+
+    test("Log out from the menu ends the session", async ({ page }) => {
+      await logIn(page);
+      await logOut(page);
+      await page.goto("/upload");
+      await expect(page.locator('input[name="token"]')).toBeVisible();
+      await expect(accountButton(page)).toHaveCount(0);
+    });
   });
 });

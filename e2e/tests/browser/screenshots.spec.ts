@@ -10,11 +10,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Request, Route } from "@playwright/test";
 import {
+  accountButton,
   dropTree,
   eventually,
   expect,
   logIn,
   MiB,
+  openAccountMenu,
   randomFile,
   setFolder,
   shareLink,
@@ -156,5 +158,25 @@ test("screenshots of the welcome page", async ({ page, browserName }) => {
   for (const [name, size] of Object.entries(WIDTHS)) {
     await page.setViewportSize(size);
     await page.screenshot({ path: join(dir, `welcome-${name}.png`), fullPage: true });
+  }
+});
+
+// The account menu of the upload page (top right, outside the window),
+// closed and open, to e2e/screenshots/menu/<engine>/, at desktop and phone
+// width.
+test("screenshots of the account menu", async ({ page, browserName }) => {
+  const dir = join(dirname(ROOT), "menu", browserName);
+  await mkdir(dir, { recursive: true });
+  await logIn(page);
+  for (const [name, size] of Object.entries(WIDTHS)) {
+    await page.setViewportSize(size);
+    await expect(accountButton(page)).toHaveAttribute("aria-expanded", "false");
+    await page.screenshot({ path: join(dir, `menu-closed-${name}.png`), fullPage: true });
+    await openAccountMenu(page);
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: join(dir, `menu-open-${name}.png`), fullPage: true });
+    await page.keyboard.press("Escape");
+    // No focus ring on the button in the next "closed" shot.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   }
 });

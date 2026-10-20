@@ -56,6 +56,26 @@ export async function logIn(page: Page): Promise<void> {
   await expect(page.getByRole("button", { name: "Choose file" })).toBeEnabled();
 }
 
+/** The account menu's button, top right of the upload page. */
+export function accountButton(page: Page): Locator {
+  return page.getByRole("button", { name: "Account" });
+}
+
+/** Open the account menu (if closed) and return its Log out item. */
+export async function openAccountMenu(page: Page): Promise<Locator> {
+  const button = accountButton(page);
+  if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
+  await expect(page.getByRole("menu", { name: "Account" })).toBeVisible();
+  return page.getByRole("menuitem", { name: "Log out" });
+}
+
+/** Log out through the account menu, as a person would; resolves on the login form. */
+export async function logOut(page: Page): Promise<void> {
+  const item = await openAccountMenu(page);
+  await Promise.all([page.waitForURL("**/upload"), item.click()]);
+  await expect(page.locator('input[name="token"]')).toBeVisible();
+}
+
 /**
  * Drop a file on the upload page the way a drag from Finder does: a `drop`
  * event whose DataTransfer holds the File. The File comes from a helper
