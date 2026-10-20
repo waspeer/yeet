@@ -16,6 +16,10 @@ import {
   type Plan,
   type ZipPlan,
 } from "./selection.js";
+import { setUpAccountMenu } from "./menu.js";
+
+// First, so the menu (and Log out) works even if the rest fails to start.
+setUpAccountMenu();
 
 type State = "idle" | "confirm" | "uploading" | "done" | "error";
 

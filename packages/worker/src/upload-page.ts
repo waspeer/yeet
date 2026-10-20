@@ -1,10 +1,11 @@
 // The browser upload page for a logged-in user (GET /upload with a valid
-// session). The page itself is static; public/upload.js drives it and runs the
-// upload in a Web Worker (public/upload-worker.js), authenticated by the
-// yeet_session cookie only. Nothing here may contain the UPLOAD_TOKEN.
+// session). The page is static apart from the account menu (this yeet's host
+// and the session's end); public/upload.js drives it and runs the upload in a
+// Web Worker (public/upload-worker.js), authenticated by the yeet_session
+// cookie only. Nothing here may contain the UPLOAD_TOKEN or the cookie.
 // index.ts serves uploadPage() with `Cache-Control: no-store`.
 
-import { layout } from "./template.js";
+import { escHtml, layout } from "./template.js";
 
 const DAY = 24 * 60 * 60;
 
@@ -39,13 +40,54 @@ progress{width:100%;height:16px;margin-bottom:8px}
 input[readonly]{background:#fff}
 .note{text-align:center;color:#444;margin-top:8px;min-height:1em}
 .summary{text-align:center;line-height:1.8;margin-bottom:12px}
-.logout{text-align:center;margin-top:20px}
-.logout button{box-shadow:none;border-width:1px;padding:2px 10px;font-size:11px}
+.account{position:absolute;top:12px;right:12px;z-index:2}
+.account-button{width:30px;height:30px;padding:0;display:flex;align-items:center;justify-content:center;color:#000}
+.account-button svg{display:block}
+.account-button[aria-expanded=true]{background:#000;color:#fff}
+.menu{position:absolute;top:calc(100% + 6px);right:0;width:max-content;min-width:200px;max-width:calc(100vw - 24px);background:#fff;border:2px solid #000;box-shadow:3px 3px 0 #000;padding:4px 0}
+.menu-info{padding:4px 16px;line-height:16px;color:#444;overflow-wrap:anywhere}
+.menu-info strong{color:#000;font-weight:normal}
+.menu-sep{border-top:1px dotted #000;margin:4px 0}
+.menu form{display:block}
+.menu .menu-item{display:block;width:100%;text-align:left;border:0;box-shadow:none;background:#fff;color:#000;padding:4px 16px;line-height:16px}
+.menu .menu-item:hover,.menu .menu-item:focus{background:#000;color:#fff;outline:none}
+.menu .menu-item:active{transform:none}
+@media (max-width:480px),(pointer:coarse){
+body{padding-top:68px}
+.account-button{width:44px;height:44px}
+.menu-info,.menu .menu-item{min-height:44px;padding:14px 16px}
+}
 @media (pointer:coarse){.drag-hint,#choose-folder{display:none}}
 [hidden]{display:none!important}
 `.trim();
 
-export function uploadPage(): string {
+/** A person's head and shoulders on a 16 × 16 pixel grid, in the button's colour. */
+const ACCOUNT_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" shape-rendering="crispEdges"><path fill="currentColor" d="M6 1h4v1h1v1h1v4h-1v1h-1v1H6V8H5V7H4V3h1V2h1zM3 11h10v1h1v3H2v-3h1z"/></svg>`;
+
+/**
+ * The account menu, top right of the screen, outside the window: which yeet
+ * this is (`host`, from the request URL), when the session ends
+ * (`sessionExpires`, Unix seconds, from the signed cookie: shown as a local
+ * date by menu.ts) and Log out, a POST form. Never the token or the cookie.
+ */
+function accountMenu(host: string, sessionExpires: number): string {
+  const iso = new Date(sessionExpires * 1000).toISOString();
+  return `
+<div class="account" id="account">
+  <button type="button" id="account-button" class="account-button" aria-label="Account"
+    aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu">${ACCOUNT_ICON}</button>
+  <div id="account-menu" class="menu" role="menu" aria-label="Account" hidden>
+    <div class="menu-info" role="none">Logged in to <strong id="account-host">${escHtml(host)}</strong></div>
+    <div class="menu-info" role="none">Session ends <strong><time id="session-end" datetime="${iso}"
+      data-expires="${sessionExpires}">${iso.slice(0, 10)}</time></strong></div>
+    <div class="menu-sep" role="separator"></div>
+    <form method="POST" action="/logout" role="none"><button type="submit" class="menu-item"
+      role="menuitem" tabindex="-1">Log out</button></form>
+  </div>
+</div>`;
+}
+
+export function uploadPage(opts: { host: string; sessionExpires: number }): string {
   const options = EXPIRY_CHOICES.map(
     ({ seconds, label }) =>
       `<option value="${seconds}"${seconds === DEFAULT_EXPIRES_IN_SECONDS ? " selected" : ""}>${label}</option>`,
@@ -126,8 +168,7 @@ export function uploadPage(): string {
 
       <noscript><div class="error">This page needs JavaScript to upload files.</div></noscript>
 
-      <form method="POST" action="/logout" class="logout"><button type="submit">Log out</button></form>
     </div>
     <script src="/upload.js" type="module"></script>`;
-  return layout("yeet — Upload", body);
+  return layout("yeet — Upload", body, accountMenu(opts.host, opts.sessionExpires));
 }

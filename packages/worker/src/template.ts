@@ -87,8 +87,12 @@ function sentryScript(): string {
 </script>`;
 }
 
-/** The page shell (styles, window chrome, client.js). `body` is trusted HTML. */
-export function layout(title: string, body: string): string {
+/**
+ * The page shell (styles, window chrome, client.js). `body` is trusted HTML
+ * for inside the window; `outside`, trusted HTML placed before the window
+ * (the upload page's account menu), is empty on every other page.
+ */
+export function layout(title: string, body: string, outside = ""): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -98,7 +102,7 @@ export function layout(title: string, body: string): string {
 <style>${CSS}</style>
 </head>
 <body>
-<div id="shader-bg"></div>
+<div id="shader-bg"></div>${outside}
 <div class="win">
   <div class="title-bar">
     <div class="close-box"></div>
