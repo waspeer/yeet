@@ -11,6 +11,7 @@ import {
   isUsableToken,
   nowSeconds,
   SESSION_MAX_AGE,
+  sessionExpiry,
   signDownload,
   TOKEN_TOO_SHORT,
   verifyDownload,
@@ -606,7 +607,9 @@ app.get("/upload", async (c) => {
   c.header("Cache-Control", "no-store");
   const token = c.env.UPLOAD_TOKEN;
   if (!isUsableToken(token)) return c.html(errorPage(TOKEN_TOO_SHORT), 500);
-  return c.html((await hasSession(c, token)) ? uploadPage() : loginPage());
+  const expires = await sessionExpiry(token, getCookie(c, SESSION_COOKIE));
+  if (expires === null) return c.html(loginPage());
+  return c.html(uploadPage({ host: new URL(c.req.url).host, sessionExpires: expires }));
 });
 
 // POST /login — form field `token`; sets the session cookie

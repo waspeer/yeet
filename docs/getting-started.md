@@ -92,7 +92,9 @@ your yeet and delete them, so treat it like a password.
 
 In the Cloudflare dashboard, go to your Worker, then **Settings → Variables and
 secrets**, and edit `UPLOAD_TOKEN`. This immediately logs out every browser,
-so you log in again with the new token. Links you already shared keep working.
+so you log in again with the new token. (To log out of just one browser, use
+**Log out** in the account menu, the button at the top right of the upload
+page.) Links you already shared keep working.
 People downloading a password-protected file just enter its password again.
 
 <!--

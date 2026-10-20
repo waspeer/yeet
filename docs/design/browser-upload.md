@@ -196,6 +196,12 @@ What the page now does, besides phase 1B (details in [api.md](api.md),
   upload), and the server's `complete` no longer undoes a concurrent
   `DELETE`.
 - **Zipping** (several files, folders): round 2C+2, below.
+- **Account menu** (later): **Log out** left the window for a menu behind
+  an **Account** button at the top right of the screen, which also shows
+  this yeet's host and the date the session ends (details in api.md,
+  "Upload page module"). On a phone the window moves down so the button
+  never covers it, and the menu's rows are 44 px high. Screenshots in
+  `e2e/screenshots/menu/<engine>/`.
 
 ## Round 2C+2: several files or a folder, zipped while uploading
 

@@ -1,5 +1,12 @@
 import type { Page, Response } from "@playwright/test";
-import { expect, server, test, uploadViaApi } from "../../lib/index.js";
+import {
+  accountButton,
+  expect,
+  openAccountMenu,
+  server,
+  test,
+  uploadViaApi,
+} from "../../lib/index.js";
 
 async function logIn(page: Page, token = server.token): Promise<void> {
   await page.goto("/upload");
@@ -14,7 +21,7 @@ async function logIn(page: Page, token = server.token): Promise<void> {
 test.describe("upload page login", () => {
   test("log in with the token, get a session cookie, log out again", async ({ page, context }) => {
     await logIn(page);
-    await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
+    await expect(accountButton(page)).toBeVisible();
     await expect(page.getByLabel("Upload token")).toHaveCount(0);
 
     const cookies = await context.cookies();
@@ -34,12 +41,10 @@ test.describe("upload page login", () => {
 
     // Still logged in after a reload.
     await page.reload();
-    await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
+    await expect(accountButton(page)).toBeVisible();
 
-    await Promise.all([
-      page.waitForURL("**/upload"),
-      page.getByRole("button", { name: "Log out" }).click(),
-    ]);
+    const logOut = await openAccountMenu(page);
+    await Promise.all([page.waitForURL("**/upload"), logOut.click()]);
     await expect(page.getByLabel("Upload token")).toBeVisible();
     expect(await context.cookies()).toHaveLength(0);
   });
@@ -58,7 +63,7 @@ test.describe("upload page login", () => {
 
   test("a pasted token with surrounding whitespace logs in", async ({ page }) => {
     await logIn(page, ` ${server.token}  `);
-    await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
+    await expect(accountButton(page)).toBeVisible();
   });
 
   test("the page's own fetch() calls use the session for the whole API", async ({ page }) => {

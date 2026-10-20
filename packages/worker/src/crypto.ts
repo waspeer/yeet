@@ -165,12 +165,24 @@ export async function createSession(token: string): Promise<string> {
   return `v1.${expires}.${await sign(token, "session", `session:v1:${expires}`)}`;
 }
 
-export async function verifySession(token: string, value: string | undefined): Promise<boolean> {
+/**
+ * The expiry (Unix seconds) of a valid session cookie value, or null. Fixed
+ * at login and signed: the session ends then, with no sliding renewal.
+ */
+export async function sessionExpiry(
+  token: string,
+  value: string | undefined,
+): Promise<number | null> {
   const [version, rawExpires, signature, ...rest] = (value ?? "").split(".");
   const expires = parseExpiry(rawExpires);
-  if (version !== "v1" || expires === null || !signature || rest.length > 0) return false;
-  if (expires <= nowSeconds()) return false;
-  return safeEqual(await sign(token, "session", `session:v1:${expires}`), signature);
+  if (version !== "v1" || expires === null || !signature || rest.length > 0) return null;
+  if (expires <= nowSeconds()) return null;
+  const valid = await safeEqual(await sign(token, "session", `session:v1:${expires}`), signature);
+  return valid ? expires : null;
+}
+
+export async function verifySession(token: string, value: string | undefined): Promise<boolean> {
+  return (await sessionExpiry(token, value)) !== null;
 }
 
 // ---------------------------------------------------------------------------

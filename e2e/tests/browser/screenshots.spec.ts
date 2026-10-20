@@ -10,11 +10,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Request, Route } from "@playwright/test";
 import {
+  accountButton,
   dropTree,
   eventually,
   expect,
   logIn,
   MiB,
+  openAccountMenu,
   randomFile,
   setFolder,
   shareLink,
@@ -156,5 +158,43 @@ test("screenshots of the welcome page", async ({ page, browserName }) => {
   for (const [name, size] of Object.entries(WIDTHS)) {
     await page.setViewportSize(size);
     await page.screenshot({ path: join(dir, `welcome-${name}.png`), fullPage: true });
+  }
+});
+
+// The account menu of the upload page (top right, outside the window),
+// closed and open, to e2e/screenshots/menu/<engine>/, at desktop and phone
+// width.
+test("screenshots of the account menu", async ({ page, browserName }) => {
+  const dir = join(dirname(ROOT), "menu", browserName);
+  await mkdir(dir, { recursive: true });
+  await logIn(page);
+  for (const [name, size] of Object.entries(WIDTHS)) {
+    await page.setViewportSize(size);
+    await expect(accountButton(page)).toHaveAttribute("aria-expanded", "false");
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: join(dir, `menu-closed-${name}.png`), fullPage: true });
+    if (name === "desktop") {
+      await accountButton(page).hover();
+      await page.screenshot({ path: join(dir, `menu-hover-${name}.png`), fullPage: true });
+    }
+    await openAccountMenu(page);
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: join(dir, `menu-open-${name}.png`), fullPage: true });
+    await page.keyboard.press("Escape");
+    // No focus ring on the button in the next "closed" shot.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  }
+
+  // The bare icon over the dark parts of the background too: a close-up of
+  // the corner, light (the shader as drawn) and dark (the shader hidden, so
+  // the page's #222 shows), at both widths.
+  for (const [name, size] of Object.entries(WIDTHS)) {
+    await page.setViewportSize(size);
+    await page.mouse.move(0, 0);
+    const clip = { x: size.width - 80, y: 0, width: 80, height: 70 };
+    await page.screenshot({ path: join(dir, `icon-light-${name}.png`), clip });
+    await page.addStyleTag({ content: "#shader-bg{visibility:hidden}" });
+    await page.screenshot({ path: join(dir, `icon-dark-${name}.png`), clip });
+    await page.addStyleTag({ content: "#shader-bg{visibility:visible}" });
   }
 });
