@@ -63,6 +63,25 @@ test.describe("upload page at phone width", () => {
     }
   });
 
+  test("the account button is a 44 px square, clear of a window taller than the screen", async ({
+    page,
+  }) => {
+    await logIn(page);
+    const button = accountButton(page);
+    // The shared phone CSS gives every button 44 px of height; the width is the menu's own.
+    const box = (await button.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+
+    // On a short screen the window no longer floats in the middle: it starts
+    // at the body's top padding, which must clear the button.
+    await page.setViewportSize({ width: 375, height: 420 });
+    const win = (await page.locator(".win").boundingBox())!;
+    expect(win.height).toBeGreaterThan(420 - 2 * 16);
+    const short = (await button.boundingBox())!;
+    expect(short.y + short.height).toBeLessThanOrEqual(win.y);
+  });
+
   test("the uploading and error states fit the screen", async ({ page, tmp }) => {
     const file = await randomFile(tmp, 10 * KiB, "refused.bin");
     await logIn(page);

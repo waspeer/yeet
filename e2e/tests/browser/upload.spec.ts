@@ -771,6 +771,87 @@ test.describe("upload page", () => {
       await expect(page.locator("#state-uploading")).toBeVisible();
     });
 
+    test("the button's look at rest, on hover, with keyboard focus and open", async ({ page }) => {
+      await logIn(page);
+      const button = accountButton(page);
+      const look = () =>
+        button.evaluate((el) => {
+          const style = getComputedStyle(el);
+          const svg = el.querySelector("svg")!;
+          const box = svg.getBoundingClientRect();
+          return {
+            background: style.backgroundColor,
+            border: style.borderTopColor,
+            shadow: style.boxShadow !== "none",
+            outline: style.outlineStyle,
+            color: style.color,
+            iconFilter: getComputedStyle(svg).filter,
+            iconSize: [box.width, box.height],
+          };
+        });
+      const WHITE = "rgb(255, 255, 255)";
+      const BLACK = "rgb(0, 0, 0)";
+
+      // At rest: a 16 px icon with a white outline (drop-shadows), nothing else.
+      await page.mouse.move(0, 0);
+      const rest = await look();
+      expect(rest.iconSize).toEqual([16, 16]);
+      expect(rest.iconFilter).toContain("drop-shadow");
+      expect(rest.shadow).toBe(false);
+
+      // Hover (every desktop project has a hover-capable pointer): the window-style box.
+      expect(await page.evaluate(() => matchMedia("(hover: hover)").matches)).toBe(true);
+      await button.hover();
+      await expect.poll(look).toMatchObject({ background: WHITE, border: BLACK, shadow: true });
+      await page.mouse.move(0, 0);
+      await expect.poll(look).toMatchObject({ shadow: false });
+
+      // Keyboard focus (Escape from a keyboard-opened menu returns it; Safari's
+      // Tab skips buttons): the box and a focus ring.
+      await button.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("menuitem", { name: "Log out" })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(button).toBeFocused();
+      expect(await button.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+      await expect.poll(look).toMatchObject({ background: WHITE, border: BLACK, outline: "solid" });
+
+      // Open: black, with a white icon and no outline on it.
+      await button.click();
+      await page.mouse.move(0, 0);
+      await expect
+        .poll(look)
+        .toMatchObject({ background: BLACK, color: WHITE, iconFilter: "none" });
+    });
+
+    test("arrow keys open it from the button, Tab closes it", async ({ page }) => {
+      await logIn(page);
+      const button = accountButton(page);
+      const menu = page.getByRole("menu", { name: "Account" });
+      const logOutItem = page.getByRole("menuitem", { name: "Log out" });
+      // aria-controls names the (hidden) menu.
+      const controls = await button.evaluate((el) =>
+        document.getElementById(el.getAttribute("aria-controls") ?? "")?.getAttribute("role"),
+      );
+      expect(controls).toBe("menu");
+
+      for (const key of ["ArrowDown", "ArrowUp"]) {
+        await button.focus();
+        await page.keyboard.press(key);
+        await expect(menu, key).toBeVisible();
+        await expect(button, key).toHaveAttribute("aria-expanded", "true");
+        await expect(logOutItem, key).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(menu, key).toBeHidden();
+      }
+
+      await page.keyboard.press("Enter");
+      await expect(logOutItem).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(menu).toBeHidden();
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+    });
+
     test("Log out from the menu ends the session", async ({ page }) => {
       await logIn(page);
       await logOut(page);
