@@ -57,6 +57,15 @@ printed one link per file.
 - Retries honour the server's Retry-After, and messages say when to try again.
 - `yeet login` words a wrong token and rate limiting for login.
 - `--expires` is at most 365 days.
+- The progress line fits the terminal's width, also after a resize: on a
+  narrow terminal it shortens the name (counting wide CJK and emoji
+  characters as two columns) and leaves out the file count, the speed and
+  the sizes, in that order, instead of wrapping and repeating at every
+  update.
+- The percentage never goes backwards. It went back when a part was retried
+  (the bytes its failed try had sent were taken off), and in a compressed zip
+  that is streamed, whose progress assumed that every zip byte stood for the
+  same share of the input.
 
 ## 0.2.0 and earlier
 

@@ -9,16 +9,16 @@ copied verbatim into `packages/cli` (Node) and `packages/worker` (Worker + brows
 
 **Where things live**
 
-| What                              | Where                                                                                              |
-| --------------------------------- | -------------------------------------------------------------------------------------------------- |
-| The module (two identical copies) | `packages/cli/src/zip.ts`, `packages/worker/src/zip.ts`                                            |
-| Copy check                        | `scripts/check-zip-copies.mjs` (`npm run check:zip-copies`; first step of `npm run verify`)        |
-| CLI: what to zip / the upload     | `packages/cli/src/selection.ts`, `packages/cli/src/upload-zip.ts` (see [Callers](#callers))        |
-| Must-test suite                   | `e2e/tests/node/zip-{format,big,runtime,tooling}.spec.ts`, `e2e/tests/browser/zip-runtime.spec.ts` |
-| CLI zip upload tests              | `e2e/tests/node/cli-zip.spec.ts`, `cli-zip-tempfile.spec.ts`, `cli-zip-verifier.spec.ts`           |
-| Oracle and helpers                | `e2e/zip/check.py` (verbatim), `parse.ts`, `validate.ts`, `module.ts`, `fixtures.ts`               |
-| Opt-in tools                      | `e2e/zip/mutate.mjs`, `readers.ts`, `archive-utility.ts`, `bench/`                                 |
-| Windows check (GitHub Actions)    | `.github/workflows/windows.yml`, `e2e/zip/windows/` (see [Windows](#windows-github-actions))       |
+| What                              | Where                                                                                                                |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| The module (two identical copies) | `packages/cli/src/zip.ts`, `packages/worker/src/zip.ts`                                                              |
+| Copy check                        | `scripts/check-zip-copies.mjs` (`npm run check:zip-copies`; first step of `npm run verify`)                          |
+| CLI: what to zip / the upload     | `packages/cli/src/selection.ts`, `packages/cli/src/upload-zip.ts` (see [Callers](#callers))                          |
+| Must-test suite                   | `e2e/tests/node/zip-{format,big,runtime,tooling}.spec.ts`, `e2e/tests/browser/zip-runtime.spec.ts`                   |
+| CLI zip upload tests              | `e2e/tests/node/cli-zip.spec.ts`, `cli-zip-tempfile.spec.ts`, `cli-zip-verifier.spec.ts`, `cli-zip-progress.spec.ts` |
+| Oracle and helpers                | `e2e/zip/check.py` (verbatim), `parse.ts`, `validate.ts`, `module.ts`, `fixtures.ts`                                 |
+| Opt-in tools                      | `e2e/zip/mutate.mjs`, `readers.ts`, `archive-utility.ts`, `bench/`                                                   |
+| Windows check (GitHub Actions)    | `.github/workflows/windows.yml`, `e2e/zip/windows/` (see [Windows](#windows-github-actions))                         |
 
 **Changes from the prototype** (none contradicts this document; the first two are what it
 already asked for):

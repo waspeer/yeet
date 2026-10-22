@@ -155,6 +155,51 @@ export function cliZipOptions(store: boolean): ZipOptions {
   };
 }
 
+/** Zip bytes between two marks of InputOfZip, at most. */
+const MARK_GAP = 64 * 1024;
+
+/**
+ * The input bytes the first `n` bytes of a zip hold, for the progress line
+ * of a zip made while it uploads (which counts input bytes, against the
+ * files' total size). Zip bytes do not stand for input bytes evenly (a text
+ * file shrinks to a few percent, a photo is stored as it is), so this keeps
+ * marks (zip bytes produced, input bytes read by then), one at least every
+ * MARK_GAP zip bytes, and answers in proportion between the two marks
+ * around `n`. As the marks only grow, so does the answer as `n` grows
+ * (Progress keeps what it shows from going back when `n` does, on a retry);
+ * the marks below `n` are dropped, so only those of the parts in memory are
+ * kept.
+ */
+class InputOfZip {
+  private marks: { zip: number; input: number }[] = [{ zip: 0, input: 0 }];
+  private first = 0;
+  private zip = 0;
+  private input = 0;
+
+  /** `bytes` more zip bytes came out, with `inputRead` input bytes read so far. */
+  produced(bytes: number, inputRead: number): void {
+    this.zip += bytes;
+    this.input = inputRead;
+    if (this.zip - this.marks[this.marks.length - 1]!.zip >= MARK_GAP) {
+      this.marks.push({ zip: this.zip, input: inputRead });
+    }
+  }
+
+  /** The input bytes the first `n` zip bytes hold, in proportion between two marks. */
+  at(n: number): number {
+    if (n >= this.zip) return this.input;
+    while (this.first + 1 < this.marks.length && this.marks[this.first + 1]!.zip <= n) this.first++;
+    if (this.first >= 1024) {
+      this.marks = this.marks.slice(this.first);
+      this.first = 0;
+    }
+    const a = this.marks[this.first]!;
+    const b = this.marks[this.first + 1] ?? { zip: this.zip, input: this.input };
+    if (b.zip <= a.zip) return a.input;
+    return a.input + ((Math.max(n, a.zip) - a.zip) / (b.zip - a.zip)) * (b.input - a.input);
+  }
+}
+
 /** The zip's entries; `onFile` gets "file k of n" when a file is reached, `onBytes` each chunk read. */
 function zipEntries(
   plan: ZipPlan,
@@ -539,27 +584,22 @@ export async function uploadZip(
   const stream = async (target: Target, size: number | undefined) => {
     const progress = new Progress(plan.name, plan.totalSize);
     let inputRead = 0;
-    let produced = 0;
+    const input = new InputOfZip();
     let uploaded = 0;
-    // Bytes of input whose zip output has been uploaded, assuming an even ratio.
-    const draw = () => progress.set(produced ? inputRead * Math.min(1, uploaded / produced) : 0);
     const zip = createZip(
       zipEntries(
         plan,
         (note) => (progress.note = note),
-        (n) => {
-          inputRead += n;
-          draw();
-        },
+        (n) => (inputRead += n),
       ),
       zipOptions,
     );
     try {
       return await sendParts(config, run, target, size, zip, {
-        read: (n) => (produced += n),
+        read: (n) => input.produced(n, inputRead),
         uploaded: (n) => {
           uploaded += n;
-          draw();
+          progress.set(input.at(uploaded));
         },
       });
     } finally {
