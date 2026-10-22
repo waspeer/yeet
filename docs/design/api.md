@@ -1892,6 +1892,9 @@ a normalized header. Following RFC 9110 §14:
   later, as when its answer is lost (the first may still be running on
   the server, which copes). **Test hook:** `__yeetE2E.stallMs` and
   `__yeetE2E.completeTimeoutMs` lower them (never raise them).
+- **Parts in flight:** 2; after a failed part attempt 1, and 2 again once
+  3 parts in a row (`RECOVER_AFTER`) are acknowledged; the next failure
+  drops it to 1 again. Single files and zips alike.
 - **The retry note** ("The connection hiccupped. Trying again…") goes
   once no request is being retried: the worker posts `resumed` when a
   retried part's next attempt sends bytes, and the page clears the note on

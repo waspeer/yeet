@@ -1,7 +1,8 @@
 // The upload page on a bad connection, as seen on a real iPhone (Safari, 5G
 // and wifi): the retry note must go away once the upload recovers; a part
 // (or a JSON request) that goes silent without an error must be aborted and
-// sent again instead of hanging forever.
+// sent again instead of hanging forever; and after a failed attempt the page
+// must go back to 2 parts in flight once parts succeed again.
 //
 // Silence is simulated with page.route() holding a request without ever
 // answering it. The page's test hook (`window.__yeetE2E`, see
@@ -10,6 +11,7 @@
 
 import type { Page, Request, Route } from "@playwright/test";
 import {
+  deleteUpload,
   downloadSha256,
   eventually,
   expect,
@@ -26,6 +28,10 @@ const HICCUP = "The connection hiccupped. Trying again…";
 function partNumber(request: Request): number | null {
   const match = new URL(request.url()).pathname.match(/^\/api\/uploads\/[^/]+\/parts\/(\d+)$/);
   return request.method() === "PUT" && match ? Number(match[1]) : null;
+}
+
+function isComplete(request: Request): boolean {
+  return request.method() === "POST" && /\/api\/uploads\/[^/]+\/complete$/.test(request.url());
 }
 
 async function setHook(page: Page, hook: Record<string, number>): Promise<void> {
@@ -135,5 +141,74 @@ test.describe("upload page on a bad connection", () => {
     expect(completes).toHaveLength(2);
     expect(completes[1]! - completes[0]!).toBeGreaterThanOrEqual(2000 + 5000 - 100);
     expect(await downloadSha256(url)).toEqual({ sha256: file.sha256, size: file.size });
+  });
+
+  // Parts of 64 KiB (the create's answer rewritten; the parts and the
+  // complete answered here, since the server insists on its 50 MiB), so 17
+  // parts take a second. Parts 1 and 9 fail once each.
+  test("after a failed part, 1 in flight until 3 parts succeed, then 2 again", async ({
+    page,
+    tmp,
+  }) => {
+    const file = await randomFile(tmp, 1 * MiB + 1, "concurrency.bin");
+    await logIn(page);
+    let id = "";
+    await page.route("**/api/uploads", async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as { id: string; part_size: number };
+      id = body.id;
+      await route.fulfill({ response, json: { ...body, part_size: 64 * KiB } });
+    });
+    type Event = { kind: "start" | "end" | "fail"; n: number; open: number };
+    const log: Event[] = [];
+    const failOnce = new Set([1, 9]);
+    let open = 0;
+    await page.route("**/api/uploads/*/parts/*", async (route) => {
+      const n = partNumber(route.request())!;
+      open++;
+      log.push({ kind: "start", n, open });
+      if (failOnce.delete(n)) {
+        open--;
+        log.push({ kind: "fail", n, open });
+        return route.abort("connectionreset");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      open--;
+      log.push({ kind: "end", n, open });
+      return route.fulfill({ json: { etag: `"etag-${n}"` } });
+    });
+    await page.route("**/api/uploads/*/complete", (route) =>
+      isComplete(route.request())
+        ? route.fulfill({ json: { url: `${new URL(page.url()).origin}/${id}` } })
+        : route.fallback(),
+    );
+    await page.locator("#file-input").setInputFiles(file.path);
+    await shareLink(page, 30_000);
+    expect(log.filter((e) => e.kind === "end")).toHaveLength(17);
+
+    // Walk the log: after each failure no part may start next to another
+    // until 3 parts have succeeded; after that, two must be in flight again.
+    let mode: "two" | "one" = "two";
+    let streak = 0;
+    let recoveries = 0;
+    const violations: string[] = [];
+    for (const event of log) {
+      if (event.kind === "fail") {
+        mode = "one";
+        streak = 0;
+      } else if (event.kind === "end" && mode === "one" && ++streak >= 3) {
+        mode = "two";
+        streak = -1; // waiting to see two in flight
+      } else if (event.kind === "start") {
+        if (mode === "one" && event.open > 1) violations.push(`part ${event.n} next to another`);
+        if (mode === "two" && streak === -1 && event.open === 2) {
+          recoveries++;
+          streak = 0;
+        }
+      }
+    }
+    expect(violations, JSON.stringify(log)).toEqual([]);
+    expect(recoveries, `back to 2 in flight after both failures: ${JSON.stringify(log)}`).toBe(2);
+    if (id) await deleteUpload(id);
   });
 });

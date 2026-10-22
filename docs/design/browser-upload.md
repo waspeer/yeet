@@ -142,7 +142,8 @@ about half the page memory of `Uint8Array` bodies in WebKit.
 
 The page (`packages/worker/src/upload-page.ts`, `src/upload/`) uploads one
 file without zipping: a fresh Web Worker per upload, parts sent with XHR as
-`file.slice()` Blobs, 2 in flight (1 after the first retry), 4 attempts per
+`file.slice()` Blobs, 2 in flight (1 after the first retry; since the iPhone
+test, 2 again after 3 parts in a row succeed), 4 attempts per
 request with exponential backoff or `Retry-After`. Playwright 1.63 builds,
 local `wrangler dev`, 120 MiB (3 parts):
 
@@ -327,6 +328,10 @@ in [api.md](api.md), "Upload page module"; tests in
   aborted and retried like a network error (counting against the 4
   attempts); the create gets 30 s, `complete` 60 s and then the usual
   wait of at least 5 s before it is sent again.
+- **One failed part halved the throughput** (about 8 to 4 MB/s for the
+  remaining 11 parts): the page dropped to 1 part in flight for good. It
+  now goes back to 2 after 3 parts in a row succeed, and drops to 1 again
+  on the next failure.
 
 ## Untested
 

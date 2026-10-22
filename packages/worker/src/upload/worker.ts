@@ -23,8 +23,14 @@ import { zipEntries, type ZipFile, type ZipPlan } from "./selection.js";
 
 declare const self: DedicatedWorkerGlobalScope;
 
-/** Parts in flight. Drops to 1 after the first retry. */
+/**
+ * Parts in flight. Drops to 1 after a failed part attempt, to go easy on a
+ * struggling connection, and goes back up after RECOVER_AFTER parts in a
+ * row are acknowledged: on an iPhone, staying at 1 after one failed part
+ * halved the throughput (about 8 to 4 MB/s) for the rest of the upload.
+ */
 const PARALLEL = 2;
+const RECOVER_AFTER = 3;
 /** Attempts per request, the first included. */
 const MAX_ATTEMPTS = 4;
 /** Backoff before attempt k+1: BASE * 2^(k-1), ±25% jitter, or the server's Retry-After. */
@@ -172,6 +178,8 @@ class Upload {
    */
   private completing = false;
   private parallel = PARALLEL;
+  /** Parts acknowledged since the last failed part attempt, while at 1 in flight. */
+  private succeeded = 0;
   private readonly controller = new AbortController();
   private readonly requests = new Set<XMLHttpRequest>();
   private readonly timers = new Set<() => void>();
@@ -367,6 +375,15 @@ class Upload {
     post({ type: "progress", sent, total: this.total });
   }
 
+  /** A part was acknowledged: back to PARALLEL in flight after RECOVER_AFTER in a row. */
+  private partSucceeded(): void {
+    if (this.parallel >= PARALLEL) return;
+    if (++this.succeeded >= RECOVER_AFTER) {
+      this.parallel = PARALLEL;
+      this.succeeded = 0;
+    }
+  }
+
   /** Run `attempt`, retrying retryable failures with backoff. `part` 0 = not a part. */
   private async withRetries<T>(
     part: number,
@@ -386,6 +403,7 @@ class Upload {
           this.inFlight.set(part, 0);
           this.retrying.add(part);
           this.parallel = 1;
+          this.succeeded = 0;
           this.progress(true);
         }
         post({ type: "retrying", part, attempt: n + 1, delayMs });
@@ -430,22 +448,36 @@ class Upload {
     // goes out first when resuming.
     const todo: number[] = [];
     for (let n = 1; n <= count; n++) if (!acknowledged.has(n)) todo.push(n);
-    let next = 0;
-    const slot = async (index: number): Promise<void> => {
-      while (!this.stopped && index < this.parallel && next < todo.length) {
-        const n = todo[next++]!;
-        const { start, end } = bounds(n);
-        const etag = await this.withRetries(n, () => this.sendReadablePart(file, n, start, end));
-        const part = { part_number: n, etag };
-        parts.push(part);
-        post({ type: "part", part });
-        this.inFlight.delete(n);
-        this.doneBytes += end - start;
-        this.progress(true);
-      }
+    const send = async (n: number): Promise<void> => {
+      const { start, end } = bounds(n);
+      const etag = await this.withRetries(n, () => this.sendReadablePart(file, n, start, end));
+      const part = { part_number: n, etag };
+      parts.push(part);
+      post({ type: "part", part });
+      this.inFlight.delete(n);
+      this.doneBytes += end - start;
+      this.partSucceeded();
+      this.progress(true);
     };
-    const slots = Math.max(1, Math.min(this.parallel, todo.length));
-    await Promise.all(Array.from({ length: slots }, (_, i) => slot(i)));
+    // Start parts while fewer than `parallel` are in flight (it changes
+    // during the upload: partSucceeded(), withRetries()). The first failure
+    // ends the upload at once; run() then aborts the others.
+    let next = 0;
+    let failure: unknown;
+    const active = new Set<Promise<void>>();
+    for (;;) {
+      while (!this.stopped && active.size < this.parallel && next < todo.length) {
+        const task: Promise<void> = send(todo[next++]!)
+          .catch((err: unknown) => {
+            failure ??= err;
+          })
+          .finally(() => active.delete(task));
+        active.add(task);
+      }
+      if (failure !== undefined) throw failure;
+      if (active.size === 0) break;
+      await Promise.race(active);
+    }
     this.check();
     if (parts.length !== count) throw new UploadError("server", "Not every part was sent");
   }
@@ -540,6 +572,7 @@ class Upload {
             post({ type: "part", part });
             this.inFlight.delete(n);
             this.doneBytes += length;
+            this.partSucceeded();
             this.progress(true);
           },
           (err: unknown) => {
