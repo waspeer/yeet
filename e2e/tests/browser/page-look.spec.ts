@@ -6,9 +6,21 @@
 //   a cascade layer (which, like a UA rule, loses to every unlayered page
 //   rule): any button or link that still comes out blue takes its colour
 //   from the "browser", not from the page.
+// - Dates followed the phone's language ("19 januari 2027" between English
+//   labels). The pages are English, so their dates must be too, whatever the
+//   browser's locale: tested with Playwright's `locale: "nl-NL"`.
 
 import type { Page } from "@playwright/test";
-import { expect, logIn, openAccountMenu, test, uploadViaApi } from "../../lib/index.js";
+import {
+  expect,
+  KiB,
+  logIn,
+  openAccountMenu,
+  randomFile,
+  shareLink,
+  test,
+  uploadViaApi,
+} from "../../lib/index.js";
 
 const SYSTEM_BLUE = "rgb(0, 122, 255)";
 const IOS_UA = `@layer ios-ua {
@@ -68,5 +80,52 @@ test.describe("no button or link in the system's colour", () => {
       await page.goto(url);
       expectNoSystemBlue(await colours(page), `download${password ? " (password)" : ""}`);
     }
+  });
+});
+
+test.describe("dates in English whatever the browser's language", () => {
+  test.use({ locale: "nl-NL" });
+
+  test("the account menu's session end", async ({ page }) => {
+    await logIn(page);
+    expect(await page.evaluate(() => navigator.language)).toBe("nl-NL");
+    await openAccountMenu(page);
+    const shown = (await page.locator("#session-end").textContent())!.trim();
+    // 90 days from the login, in the browser's zone (±1 day for the clock).
+    const candidates = await page.evaluate(() =>
+      [-1, 0, 1].map((days) =>
+        new Date(Date.now() + (90 + days) * 86_400_000).toLocaleDateString("en-US", {
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+        }),
+      ),
+    );
+    expect(candidates, `shown: "${shown}"`).toContain(shown);
+    expect(shown).toMatch(
+      /^(January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}$/,
+    );
+  });
+
+  test("the done state's expiry", async ({ page, tmp }) => {
+    const file = await randomFile(tmp, 10 * KiB, "datum.bin");
+    await logIn(page);
+    await page.locator("#file-input").setInputFiles(file.path);
+    await shareLink(page);
+    await expect(page.locator("#done-expiry")).toHaveText(
+      /^Works for 30 days, until (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}, \d{4}\.$/,
+    );
+  });
+
+  test("the download page's expiry", async ({ page }) => {
+    const { url } = await uploadViaApi({
+      filename: "datum.txt",
+      data: new TextEncoder().encode("hallo"),
+      expiresInSeconds: 30 * 86_400,
+    });
+    await page.goto(url);
+    await expect(page.locator(".meta")).toContainText(
+      /Expires on (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}, \d{4}/,
+    );
   });
 });

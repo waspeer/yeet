@@ -737,11 +737,12 @@ test.describe("upload page", () => {
         `Logged in to ${new URL(page.url()).host}`,
       );
 
-      // 90 days from the login, as a local date (±1 day for the clock and time zone).
+      // 90 days from the login, as a local date in English (±1 day for the
+      // clock and time zone; other languages: page-look.spec.ts).
       const shown = (await page.locator("#session-end").textContent())!.trim();
       const candidates = await page.evaluate(() =>
         [-1, 0, 1].map((days) =>
-          new Date(Date.now() + (90 + days) * 86_400_000).toLocaleDateString(undefined, {
+          new Date(Date.now() + (90 + days) * 86_400_000).toLocaleDateString("en-US", {
             year: "numeric",
             month: "long",
             day: "numeric",

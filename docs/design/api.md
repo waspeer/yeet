@@ -1850,7 +1850,9 @@ a normalized header. Following RFC 9110 §14:
   **Log out**, still the `POST /logout` form (a `menuitem` button). The
   session's end is exact: the expiry signed into the cookie at login
   (`sessionExpiry()` in `crypto.ts`; sessions do not slide), rendered as
-  `data-expires` (Unix seconds) and shown with `toLocaleDateString()`. It
+  `data-expires` (Unix seconds) and shown in the browser's time zone, in
+  English whatever the browser's language (`toLocaleDateString("en-US")`,
+  "January 19, 2027"; the done state and the download page were already). It
   ends sooner only if `UPLOAD_TOKEN` changes. The page never contains the
   token or the cookie value. Click toggles, Escape closes and refocuses
   the button, a click outside closes; Enter, Space or an arrow key on the
