@@ -16,6 +16,8 @@ function formatExpiry(expiresAt: string): string {
   return `on ${date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
 }
 
+// Every button and link sets its colour: whatever is left to the browser
+// shows in its system colour, which on iOS Safari is blue (seen on Cancel).
 const CSS = `
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#222;font-family:Geneva,"Lucida Grande",sans-serif;font-size:12px;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:16px}
@@ -32,9 +34,11 @@ hr{border:none;border-top:1px solid #000;margin:0 0 16px}
 .center{text-align:center}
 input[type=password],input[type=text],select{font-family:inherit;font-size:12px;border:1px solid #000;border-radius:0;background:#fff;color:#000;padding:4px 8px;width:100%;margin-bottom:8px;display:block}
 label{display:block;margin-bottom:4px;font-weight:bold}
-button{font-family:inherit;font-size:12px;border:2px solid #000;background:#fff;padding:5px 20px;cursor:pointer;box-shadow:2px 2px 0 #000}
+button{font-family:inherit;font-size:12px;border:2px solid #000;background:#fff;color:#000;padding:5px 20px;cursor:pointer;box-shadow:2px 2px 0 #000}
 button:active{box-shadow:none;transform:translate(2px,2px)}
 button.primary{background:#000;color:#fff}
+button:disabled{cursor:default}
+a{color:#000}
 .error{background:#eee;border:1px solid #000;padding:6px 8px;margin-bottom:8px;font-size:11px}
 select{-webkit-appearance:none;appearance:none;padding-right:24px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='5'%3E%3Cpath d='M0 0h9L4.5 5z'/%3E%3C/svg%3E") no-repeat right 8px center}
 progress{-webkit-appearance:none;appearance:none;border:1px solid #000;background:#fff;display:block}
