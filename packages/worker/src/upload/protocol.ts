@@ -64,8 +64,10 @@ export type FromWorker =
   | { type: "progress"; sent: number; total: number }
   /** A zip started reading file `index` (1-based) of `count`. */
   | { type: "entry"; index: number; count: number; path: string }
-  /** A part failed and will be sent again after `delayMs`. */
+  /** A request failed and will be sent again after `delayMs` (`part` 0: create or complete). */
   | { type: "retrying"; part: number; attempt: number; delayMs: number }
+  /** A part's next attempt, after `retrying`, is sending bytes again. */
+  | { type: "resumed"; part: number }
   /** Every byte is sent; the server is assembling the file. */
   | { type: "finishing" }
   | { type: "done"; url: string }

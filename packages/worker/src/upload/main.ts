@@ -148,6 +148,11 @@ let zone = "";
  */
 let identity = { name: "", size: 0, lastModified: 0 };
 
+/** Shown while a request is being retried, until it gets through (see retried()). */
+const HICCUP = "The connection hiccupped. Trying again…";
+/** Requests the worker is retrying: part numbers, 0 for create or complete. */
+let retryingParts = new Set<number>();
+
 let samples: { at: number; sent: number }[] = [];
 let wakeLock: WakeLockSentinel | null = null;
 
@@ -507,6 +512,7 @@ function start(chosenPlan: Plan, opts = chosenOptions()): void {
   completing = false;
   cancelButton.hidden = false;
   samples = [{ at: performance.now(), sent: 0 }];
+  retryingParts = new Set();
   idleNote.textContent = "";
   idleError.hidden = true;
   upNote.textContent = resume ? "Continuing where it stopped…" : note;
@@ -550,9 +556,14 @@ function onMessage(message: FromWorker): void {
     case "started":
       uploadId = message.id;
       partSize = message.partSize;
+      retried(0);
       break;
     case "part":
       parts.set(message.part.part_number, message.part.etag);
+      retried(message.part.part_number);
+      break;
+    case "resumed":
+      retried(message.part);
       break;
     case "progress":
       renderProgress(message.sent, message.total);
@@ -563,7 +574,8 @@ function onMessage(message: FromWorker): void {
       break;
     }
     case "retrying":
-      upNote.textContent = "The connection hiccupped. Trying again…";
+      retryingParts.add(message.part);
+      upNote.textContent = HICCUP;
       break;
     case "finishing": {
       completing = true;
@@ -632,6 +644,16 @@ function onMessage(message: FromWorker): void {
     case "cancelled":
       break;
   }
+}
+
+/**
+ * A request that was being retried got through: its new attempt is sending
+ * bytes again (`resumed`), or it succeeded. Once none is left, the note goes
+ * (on a real iPhone it once stayed for the rest of the upload).
+ */
+function retried(part: number): void {
+  if (!retryingParts.delete(part) || retryingParts.size > 0) return;
+  if (upNote.textContent === HICCUP) upNote.textContent = "";
 }
 
 /** "Works for 30 days, until Nov 9, 2026." */

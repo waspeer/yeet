@@ -159,6 +159,8 @@ class Upload {
   /** Bytes of acknowledged parts, plus bytes sent so far of parts in flight. */
   private doneBytes = 0;
   private readonly inFlight = new Map<number, number>();
+  /** Parts whose last attempt failed, until their next one sends bytes ("resumed"). */
+  private readonly retrying = new Set<number>();
   private lastProgressAt = 0;
   /** The zip's size is sent at create (a single file, a stored zip). */
   private readonly sized: boolean;
@@ -352,6 +354,7 @@ class Upload {
         if (part) {
           // Its bytes will be sent again; and go easy on a struggling connection.
           this.inFlight.set(part, 0);
+          this.retrying.add(part);
           this.parallel = 1;
           this.progress(true);
         }
@@ -585,6 +588,7 @@ class Upload {
       xhr.open("PUT", `/api/uploads/${encodeURIComponent(this.id ?? "")}/parts/${n}`);
       xhr.setRequestHeader("Content-Type", "application/octet-stream");
       xhr.upload.onprogress = (event) => {
+        if (event.loaded > 0 && this.retrying.delete(n)) post({ type: "resumed", part: n });
         this.inFlight.set(n, Math.min(event.loaded, length));
         this.progress();
       };
@@ -596,7 +600,10 @@ class Upload {
         }
         try {
           const etag = (JSON.parse(xhr.responseText) as { etag?: unknown }).etag;
-          if (typeof etag === "string") return resolve(etag);
+          if (typeof etag === "string") {
+            this.retrying.delete(n);
+            return resolve(etag);
+          }
         } catch {
           // fall through
         }
