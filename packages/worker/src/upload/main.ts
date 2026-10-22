@@ -174,6 +174,9 @@ let wakeLock: WakeLockSentinel | null = null;
 function show(next: State): void {
   state = next;
   for (const [name, section] of Object.entries(sections)) section.hidden = name !== next;
+  // The animated background (client.ts) stops while this is set: its
+  // frames cost the main thread CPU the upload is better off with.
+  document.documentElement.toggleAttribute("data-uploading", next === "uploading");
 }
 
 function formatMB(bytes: number): string {

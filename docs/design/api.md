@@ -1894,6 +1894,12 @@ a normalized header. Following RFC 9110 §14:
   later, as when its answer is lost (the first may still be running on
   the server, which copes). **Test hook:** `__yeetE2E.stallMs` and
   `__yeetE2E.completeTimeoutMs` lower them (never raise them).
+- **The animated background** (`src/client.ts`, on every page) stops
+  while an upload runs (`show()` sets `data-uploading` on `<html>`), while
+  the page is hidden and, with `prefers-reduced-motion: reduce`, after its
+  first frame (a still of the same look). `#shader-bg[data-shader]` says
+  `running` or `paused`. See [browser-upload.md](browser-upload.md),
+  "After the first iPhone test".
 - **Parts in flight:** 2; after a failed part attempt 1, and 2 again once
   3 parts in a row (`RECOVER_AFTER`) are acknowledged; the next failure
   drops it to 1 again. Single files and zips alike.

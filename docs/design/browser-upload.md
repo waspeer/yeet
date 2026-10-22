@@ -332,6 +332,27 @@ in [api.md](api.md), "Upload page module"; tests in
   remaining 11 parts): the page dropped to 1 part in flight for good. It
   now goes back to 2 after 3 parts in a row succeed, and drops to 1 again
   on the next failure.
+- **The animated background cost about 60% of the main thread** while
+  idle (Safari's Web Inspector: 60% with it, 0% without). It is drawn by
+  `src/client.ts` with the `shaders` library's core renderer (its Solid
+  component, used before, cannot be paused; the vanilla `createShader()`
+  can, but bundles every shader of the library), whose
+  `stopAnimation()` ends the frame loop and leaves the last frame on the
+  canvas. It stops while an upload runs (the upload page sets
+  `data-uploading` on `<html>`) and while the page is hidden, and goes on
+  afterwards; with `prefers-reduced-motion: reduce` it draws its first
+  frame and stops there: the same dithered look, standing still (a resize
+  draws one new frame). The download page has the same background and
+  behaves the same, uploads aside. Screenshots of both, animated and
+  still, in `e2e/screenshots/shader/<engine>/`. Side effect: the core
+  renderer runs without the Solid component's telemetry to shaders.com
+  and without its per-frame performance tracking.
+- **Blue button text** (Cancel): iOS Safari draws a button whose colour
+  the page leaves open in the system blue. The shared CSS now sets the
+  colour of every button and link.
+- **A Dutch date** between English labels: the account menu now shows the
+  session's end in English ("January 19, 2027") whatever the browser's
+  language.
 
 ## Untested
 
