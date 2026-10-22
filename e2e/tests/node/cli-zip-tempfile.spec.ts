@@ -480,7 +480,7 @@ test.describe("yeet upload: compressed zips of any size (stand-in server)", () =
         }
       }
       const zipping = out.indexOf("Zipping album.zip  ");
-      const uploading = out.lastIndexOf("\x1b[Kalbum.zip  ");
+      const uploading = out.lastIndexOf("\x1b[2Kalbum.zip  ");
       expect(zipping, out).toBeGreaterThanOrEqual(0);
       expect(uploading, out).toBeGreaterThan(zipping);
       expect(out).toMatch(/Zipping album\.zip +\d+% .* file \d of 5/);
