@@ -35,6 +35,12 @@ export type ToWorker =
       resume?: Resume;
       /** For a zip of unknown size: the most parts the server completes (MAX_UNSIZED_PARTS). */
       maxUnsizedParts: number;
+      /**
+       * Test hook only (e2e): lower stall timeouts, in ms. The worker never
+       * waits longer than its own STALL_MS and COMPLETE_TIMEOUT_MS.
+       */
+      stallMs?: number;
+      completeTimeoutMs?: number;
     }
   /** Stop: abort requests in flight and delete the upload on the server. */
   | { type: "cancel" };

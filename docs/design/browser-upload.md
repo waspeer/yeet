@@ -313,6 +313,21 @@ again, the worker terminated), each zip checked with `check.py`, Python
 and `unzip -t` and per-entry SHA-256; `tests/node/upload-selection.spec.ts`
 (`planSelection()`); screenshots in `e2e/screenshots/2c2/<engine>/`.
 
+## After the first iPhone test (Safari, 5G and wifi, real Cloudflare)
+
+What a person saw on a real iPhone, and what the page does now (details
+in [api.md](api.md), "Upload page module"; tests in
+`e2e/tests/browser/upload-network.spec.ts`, `shader.spec.ts` and
+`page-look.spec.ts`):
+
+- **The retry note stayed** at 53% long after the upload had recovered.
+  It now goes once the retried part sends bytes again or is acknowledged.
+- **A silent connection hung forever:** iOS can drop a connection without
+  an error. A part attempt without progress or an answer for 30 s is now
+  aborted and retried like a network error (counting against the 4
+  attempts); the create gets 30 s, `complete` 60 s and then the usual
+  wait of at least 5 s before it is sent again.
+
 ## Untested
 
 - **iOS Safari** (much stricter memory limits). This is a human test, see

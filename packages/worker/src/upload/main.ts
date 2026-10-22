@@ -53,6 +53,21 @@ function maxUnsizedParts(): number {
     : MAX_UNSIZED_PARTS;
 }
 
+/**
+ * Test hook (e2e only): lower stall timeouts for the worker
+ * (`__yeetE2E.stallMs`, `__yeetE2E.completeTimeoutMs`), so the tests of a
+ * silent connection take seconds. The worker only ever takes a lower value.
+ */
+function testTimeouts(): { stallMs?: number; completeTimeoutMs?: number } {
+  const hook = (globalThis as { __yeetE2E?: Record<string, unknown> }).__yeetE2E ?? {};
+  const out: { stallMs?: number; completeTimeoutMs?: number } = {};
+  for (const key of ["stallMs", "completeTimeoutMs"] as const) {
+    const value = hook[key];
+    if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) out[key] = value;
+  }
+  return out;
+}
+
 /** Used if the expiry choice is somehow unusable: the guide's 30 days. */
 const DEFAULT_EXPIRES_IN = 30 * 24 * 60 * 60;
 const MAX_EXPIRES_IN = 365 * 24 * 60 * 60;
@@ -547,6 +562,7 @@ function start(chosenPlan: Plan, opts = chosenOptions()): void {
     ...(opts.password ? { password: opts.password } : {}),
     ...(resume ? { resume } : {}),
     maxUnsizedParts: maxUnsizedParts(),
+    ...testTimeouts(),
   } satisfies ToWorker);
   void keepAwake();
 }

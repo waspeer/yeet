@@ -1880,6 +1880,23 @@ a normalized header. Following RFC 9110 §14:
   server when its answer is lost; a second one meanwhile is handled too
   ("Errors R2 raises at `complete`"). How long a `complete` takes on real
   R2 is not measured.
+- **Stalls** (seen on a real iPhone, where a connection can go silent
+  without an error): a part attempt with no upload progress and no answer
+  for 30 s (`STALL_MS`) is aborted and counts as a network failure, retried
+  with backoff against the 4 attempts. A slow uplink is not a stall: XHR
+  reports progress at least every 50 ms while bytes move, so a 50 MiB part
+  at 0.5 MB/s (100 s) reports all along; the 30 s cover a network
+  handover, the send buffer draining and the server storing the part. The
+  create gets the same 30 s for its answer; `complete` 60 s
+  (`COMPLETE_TIMEOUT_MS`), after which it is sent again no sooner than 5 s
+  later, as when its answer is lost (the first may still be running on
+  the server, which copes). **Test hook:** `__yeetE2E.stallMs` and
+  `__yeetE2E.completeTimeoutMs` lower them (never raise them).
+- **The retry note** ("The connection hiccupped. Trying again…") goes
+  once no request is being retried: the worker posts `resumed` when a
+  retried part's next attempt sends bytes, and the page clears the note on
+  that, on the part's acknowledgement, or on `started` for a retried
+  create.
 - **Several files or a folder** (round 2C+2): the file picker takes
   several files, **Choose folder** a folder (`webkitdirectory`, hidden on
   a touch screen), and a drop either (folders read with
