@@ -258,7 +258,8 @@ All exported from `lib/index.ts`.
   `YEET_STUB_SLOW_READ_MS=<ms>` delays each read of a file named `slow*` (so zipping can be
   interrupted), and `YEET_STUB_ENOSPC_AFTER=<n>` makes writes to the temporary
   `upload.zip` fail with `ENOSPC` after n bytes. The CLI's own test hooks: `YEET_TEST_MAX_UNSIZED_PARTS` lowers its 100-part
-  cap for zips of unknown size, `YEET_TEST_ZIP_SIZE_BOUND` lowers its worst-case zip size (never raises it).
+  cap for zips of unknown size, `YEET_TEST_ZIP_SIZE_BOUND` lowers its worst-case zip size (never raises it),
+  `YEET_TEST_PROGRESS_UNTHROTTLED=1` draws the progress line at every change (not at most every 100 ms).
 
 ### Stand-in server — `stand-in.ts`
 
