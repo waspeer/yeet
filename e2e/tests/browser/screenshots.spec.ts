@@ -21,6 +21,7 @@ import {
   setFolder,
   shareLink,
   test,
+  uploadViaApi,
 } from "../../lib/index.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../screenshots/2c");
@@ -196,5 +197,40 @@ test("screenshots of the account menu", async ({ page, browserName }) => {
     await page.addStyleTag({ content: "#shader-bg{visibility:hidden}" });
     await page.screenshot({ path: join(dir, `icon-dark-${name}.png`), clip });
     await page.addStyleTag({ content: "#shader-bg{visibility:visible}" });
+  }
+});
+
+// The background with motion and as the still frame it becomes with
+// reduced motion (the same dithered look, standing still), on the upload
+// and the download page, to e2e/screenshots/shader/<engine>/, at desktop
+// and phone width.
+test("screenshots of the still background", async ({ page, browserName }) => {
+  const dir = join(dirname(ROOT), "shader", browserName);
+  await mkdir(dir, { recursive: true });
+  const { url } = await uploadViaApi({
+    filename: "Final mix (master) v3.wav",
+    data: new TextEncoder().encode("still"),
+  });
+  const shoot = async (name: string) => {
+    for (const [width, size] of Object.entries(WIDTHS)) {
+      await page.setViewportSize(size);
+      await page.waitForTimeout(500); // a resize draws a new frame
+      await page.screenshot({ path: join(dir, `${name}-${width}.png`), fullPage: true });
+    }
+    await page.setViewportSize(WIDTHS.desktop);
+  };
+  for (const motion of ["no-preference", "reduce"] as const) {
+    await page.emulateMedia({ reducedMotion: motion });
+    const label = motion === "reduce" ? "still" : "animated";
+    const state = motion === "reduce" ? "paused" : "running";
+    if (motion === "reduce") await page.goto("/upload");
+    else await logIn(page);
+    await expect(page.getByRole("button", { name: "Choose files" })).toBeEnabled();
+    await expect(page.locator("#shader-bg")).toHaveAttribute("data-shader", state);
+    await shoot(`upload-${label}`);
+    await page.goto(url);
+    await expect(page.getByRole("button", { name: "Download" })).toBeVisible();
+    await expect(page.locator("#shader-bg")).toHaveAttribute("data-shader", state);
+    await shoot(`download-${label}`);
   }
 });

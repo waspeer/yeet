@@ -437,7 +437,9 @@ the page a `File` backed by the path in all three engines, so its reads then
 fail (WebKit and Chromium `NotFoundError`, Firefox `AbortError`).
 `tests/browser/screenshots.spec.ts` saves every page state at desktop and
 phone width to `e2e/screenshots/2c/<engine>/` (git-ignored) for review, the
-zip states to `2c2/` and the welcome page on `/` to `2d/`.
+zip states to `2c2/`, the welcome page on `/` to `2d/`, and the upload and
+download pages' background, animated and as the still frame of reduced
+motion, to `shader/`.
 
 ### Utilities — `util.ts`
 

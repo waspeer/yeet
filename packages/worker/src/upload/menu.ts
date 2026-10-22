@@ -9,11 +9,14 @@ export function setUpAccountMenu(): void {
   const menu = document.getElementById("account-menu");
   if (!account || !trigger || !menu) return;
 
-  // The server writes the session's end in Unix seconds; show it as a local date.
+  // The server writes the session's end in Unix seconds; show it as a date
+  // in the browser's time zone, in English like the rest of the page
+  // ("January 19, 2027"; not the browser's language, which on a Dutch
+  // iPhone gave "19 januari 2027").
   const end = document.getElementById("session-end");
   const expires = Number(end?.dataset.expires);
   if (end && Number.isFinite(expires) && expires > 0) {
-    end.textContent = new Date(expires * 1000).toLocaleDateString(undefined, {
+    end.textContent = new Date(expires * 1000).toLocaleDateString("en-US", {
       year: "numeric",
       month: "long",
       day: "numeric",

@@ -23,8 +23,14 @@ import { zipEntries, type ZipFile, type ZipPlan } from "./selection.js";
 
 declare const self: DedicatedWorkerGlobalScope;
 
-/** Parts in flight. Drops to 1 after the first retry. */
+/**
+ * Parts in flight. Drops to 1 after a failed part attempt, to go easy on a
+ * struggling connection, and goes back up after RECOVER_AFTER parts in a
+ * row are acknowledged: on an iPhone, staying at 1 after one failed part
+ * halved the throughput (about 8 to 4 MB/s) for the rest of the upload.
+ */
 const PARALLEL = 2;
+const RECOVER_AFTER = 3;
 /** Attempts per request, the first included. */
 const MAX_ATTEMPTS = 4;
 /** Backoff before attempt k+1: BASE * 2^(k-1), ±25% jitter, or the server's Retry-After. */
@@ -38,6 +44,25 @@ const MAX_DELAY_MS = 60_000;
  * How long a `complete` takes on real R2 is not measured.
  */
 const COMPLETE_RETRY_MIN_MS = 5000;
+/**
+ * A part attempt that reports no upload progress and gets no answer for
+ * this long is aborted and counts as a network failure (retried, against
+ * MAX_ATTEMPTS). On iOS a connection can go silent without an error, and
+ * the request then hangs forever. Progress events come at least every
+ * 50 ms while bytes move (XHR spec), so a slow uplink is not a stall: a
+ * 50 MiB part at 0.5 MB/s takes 100 s but reports progress all along. What
+ * 30 s allows for is a network handover, the send buffer draining after the
+ * last progress event, and the server storing the part before it answers.
+ * Also the create's answer (a small request; a lost one leaves a pending
+ * upload for the hourly cleanup).
+ */
+const STALL_MS = 30_000;
+/**
+ * How long `complete` may take to answer before it is given up and, after
+ * COMPLETE_RETRY_MIN_MS, sent again. Longer than STALL_MS: the server
+ * assembles up to 100 parts on R2 meanwhile, which is not measured.
+ */
+const COMPLETE_TIMEOUT_MS = 60_000;
 const PROGRESS_INTERVAL_MS = 100;
 const DELETE_TIMEOUT_MS = 5000;
 /** DELETE requests per upload: an upload of unknown size has a record per part, 100 objects go per request. */
@@ -153,12 +178,16 @@ class Upload {
    */
   private completing = false;
   private parallel = PARALLEL;
+  /** Parts acknowledged since the last failed part attempt, while at 1 in flight. */
+  private succeeded = 0;
   private readonly controller = new AbortController();
   private readonly requests = new Set<XMLHttpRequest>();
   private readonly timers = new Set<() => void>();
   /** Bytes of acknowledged parts, plus bytes sent so far of parts in flight. */
   private doneBytes = 0;
   private readonly inFlight = new Map<number, number>();
+  /** Parts whose last attempt failed, until their next one sends bytes ("resumed"). */
+  private readonly retrying = new Set<number>();
   private lastProgressAt = 0;
   /** The zip's size is sent at create (a single file, a stored zip). */
   private readonly sized: boolean;
@@ -176,6 +205,8 @@ class Upload {
     private readonly expiresIn: number,
     private readonly password: string | undefined,
     private readonly maxUnsizedParts: number,
+    private readonly stallMs = STALL_MS,
+    private readonly completeTimeoutMs = COMPLETE_TIMEOUT_MS,
   ) {
     this.sized = job.kind === "file" || job.plan.size !== undefined;
   }
@@ -198,12 +229,17 @@ class Upload {
         parts.push(...resume.parts);
       } else {
         const created = await this.withRetries(0, () =>
-          this.json("POST", "/api/uploads", {
-            filename: job.kind === "file" ? job.file.name : job.plan.name,
-            ...(declared !== undefined ? { size: declared } : {}),
-            expires_in: this.expiresIn,
-            ...(this.password ? { password: this.password } : {}),
-          }),
+          this.json(
+            "POST",
+            "/api/uploads",
+            {
+              filename: job.kind === "file" ? job.file.name : job.plan.name,
+              ...(declared !== undefined ? { size: declared } : {}),
+              expires_in: this.expiresIn,
+              ...(this.password ? { password: this.password } : {}),
+            },
+            this.stallMs,
+          ),
         );
         const newId = created?.["id"];
         const newPartSize = created?.["part_size"];
@@ -232,9 +268,13 @@ class Upload {
 
       this.completing = true;
       post({ type: "finishing" });
+      // A complete that times out may still be running on the server, so it
+      // is sent again no sooner than COMPLETE_RETRY_MIN_MS later, like one
+      // whose answer was lost.
       const completed = await this.withRetries(
         0,
-        () => this.json("POST", `/api/uploads/${id}/complete`, { parts, size }),
+        () =>
+          this.json("POST", `/api/uploads/${id}/complete`, { parts, size }, this.completeTimeoutMs),
         COMPLETE_RETRY_MIN_MS,
       );
       this.check();
@@ -335,6 +375,15 @@ class Upload {
     post({ type: "progress", sent, total: this.total });
   }
 
+  /** A part was acknowledged: back to PARALLEL in flight after RECOVER_AFTER in a row. */
+  private partSucceeded(): void {
+    if (this.parallel >= PARALLEL) return;
+    if (++this.succeeded >= RECOVER_AFTER) {
+      this.parallel = PARALLEL;
+      this.succeeded = 0;
+    }
+  }
+
   /** Run `attempt`, retrying retryable failures with backoff. `part` 0 = not a part. */
   private async withRetries<T>(
     part: number,
@@ -352,7 +401,9 @@ class Upload {
         if (part) {
           // Its bytes will be sent again; and go easy on a struggling connection.
           this.inFlight.set(part, 0);
+          this.retrying.add(part);
           this.parallel = 1;
+          this.succeeded = 0;
           this.progress(true);
         }
         post({ type: "retrying", part, attempt: n + 1, delayMs });
@@ -397,22 +448,36 @@ class Upload {
     // goes out first when resuming.
     const todo: number[] = [];
     for (let n = 1; n <= count; n++) if (!acknowledged.has(n)) todo.push(n);
-    let next = 0;
-    const slot = async (index: number): Promise<void> => {
-      while (!this.stopped && index < this.parallel && next < todo.length) {
-        const n = todo[next++]!;
-        const { start, end } = bounds(n);
-        const etag = await this.withRetries(n, () => this.sendReadablePart(file, n, start, end));
-        const part = { part_number: n, etag };
-        parts.push(part);
-        post({ type: "part", part });
-        this.inFlight.delete(n);
-        this.doneBytes += end - start;
-        this.progress(true);
-      }
+    const send = async (n: number): Promise<void> => {
+      const { start, end } = bounds(n);
+      const etag = await this.withRetries(n, () => this.sendReadablePart(file, n, start, end));
+      const part = { part_number: n, etag };
+      parts.push(part);
+      post({ type: "part", part });
+      this.inFlight.delete(n);
+      this.doneBytes += end - start;
+      this.partSucceeded();
+      this.progress(true);
     };
-    const slots = Math.max(1, Math.min(this.parallel, todo.length));
-    await Promise.all(Array.from({ length: slots }, (_, i) => slot(i)));
+    // Start parts while fewer than `parallel` are in flight (it changes
+    // during the upload: partSucceeded(), withRetries()). The first failure
+    // ends the upload at once; run() then aborts the others.
+    let next = 0;
+    let failure: unknown;
+    const active = new Set<Promise<void>>();
+    for (;;) {
+      while (!this.stopped && active.size < this.parallel && next < todo.length) {
+        const task: Promise<void> = send(todo[next++]!)
+          .catch((err: unknown) => {
+            failure ??= err;
+          })
+          .finally(() => active.delete(task));
+        active.add(task);
+      }
+      if (failure !== undefined) throw failure;
+      if (active.size === 0) break;
+      await Promise.race(active);
+    }
     this.check();
     if (parts.length !== count) throw new UploadError("server", "Not every part was sent");
   }
@@ -507,6 +572,7 @@ class Upload {
             post({ type: "part", part });
             this.inFlight.delete(n);
             this.doneBytes += length;
+            this.partSucceeded();
             this.progress(true);
           },
           (err: unknown) => {
@@ -576,15 +642,32 @@ class Upload {
 
   // -------------------------------------------------------------------------
 
-  /** PUT one part; resolves with its etag. */
+  /**
+   * PUT one part; resolves with its etag. An attempt without upload
+   * progress or an answer for stallMs is aborted as a network failure.
+   */
   private sendPart(n: number, body: Blob, length: number): Promise<string> {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       this.requests.add(xhr);
-      const settle = () => this.requests.delete(xhr);
+      let stalled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const watch = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          stalled = true;
+          xhr.abort();
+        }, this.stallMs);
+      };
+      const settle = () => {
+        clearTimeout(timer);
+        this.requests.delete(xhr);
+      };
       xhr.open("PUT", `/api/uploads/${encodeURIComponent(this.id ?? "")}/parts/${n}`);
       xhr.setRequestHeader("Content-Type", "application/octet-stream");
       xhr.upload.onprogress = (event) => {
+        watch();
+        if (event.loaded > 0 && this.retrying.delete(n)) post({ type: "resumed", part: n });
         this.inFlight.set(n, Math.min(event.loaded, length));
         this.progress();
       };
@@ -596,7 +679,10 @@ class Upload {
         }
         try {
           const etag = (JSON.parse(xhr.responseText) as { etag?: unknown }).etag;
-          if (typeof etag === "string") return resolve(etag);
+          if (typeof etag === "string") {
+            this.retrying.delete(n);
+            return resolve(etag);
+          }
         } catch {
           // fall through
         }
@@ -608,9 +694,15 @@ class Upload {
       };
       xhr.onabort = () => {
         settle();
-        reject(new UploadError("cancelled", "Stopped"));
+        if (stalled && !this.stopped) {
+          const seconds = Math.round(this.stallMs / 1000);
+          reject(new UploadError("network", `No progress for ${seconds} s`));
+        } else {
+          reject(new UploadError("cancelled", "Stopped"));
+        }
       };
       xhr.send(body);
+      watch();
     });
   }
 
@@ -618,20 +710,41 @@ class Upload {
     method: string,
     path: string,
     body: unknown,
+    timeoutMs: number,
   ): Promise<Record<string, unknown> | null> {
+    // Aborted by stop(), or after timeoutMs without a full answer (a
+    // network failure, retried). Not AbortSignal.any/timeout: Safari 15.
+    const local = new AbortController();
+    const onStop = () => local.abort();
+    this.controller.signal.addEventListener("abort", onStop);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      local.abort();
+    }, timeoutMs);
     let res: Response;
+    let text: string;
     try {
       res = await fetch(path, {
         method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
-        signal: this.controller.signal,
+        signal: local.signal,
+      });
+      text = await res.text().catch((err: unknown) => {
+        if (timedOut || this.stopped) throw err;
+        return "";
       });
     } catch (err) {
       if (this.stopped) throw new UploadError("cancelled", "Stopped");
+      if (timedOut) {
+        throw new UploadError("network", `No answer in ${Math.round(timeoutMs / 1000)} s`);
+      }
       throw new UploadError("network", (err as Error)?.message ?? "Network error");
+    } finally {
+      clearTimeout(timer);
+      this.controller.signal.removeEventListener("abort", onStop);
     }
-    const text = await res.text().catch(() => "");
     if (!res.ok) throw httpError(res.status, text, res.headers.get("Retry-After"));
     try {
       return JSON.parse(text) as Record<string, unknown>;
@@ -646,7 +759,17 @@ let current: Upload | null = null;
 self.onmessage = (event: MessageEvent<ToWorker>) => {
   const message = event.data;
   if (message.type === "start" && !current) {
-    current = new Upload(message.job, message.expiresIn, message.password, message.maxUnsizedParts);
+    /** A test hook's value, only if it is lower than the worker's own. */
+    const lower = (value: number | undefined, own: number) =>
+      typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.min(value, own) : own;
+    current = new Upload(
+      message.job,
+      message.expiresIn,
+      message.password,
+      message.maxUnsizedParts,
+      lower(message.stallMs, STALL_MS),
+      lower(message.completeTimeoutMs, COMPLETE_TIMEOUT_MS),
+    );
     void current.run(message.resume);
   } else if (message.type === "cancel") {
     if (current) void current.cancel();

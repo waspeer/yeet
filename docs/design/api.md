@@ -1850,7 +1850,9 @@ a normalized header. Following RFC 9110 §14:
   **Log out**, still the `POST /logout` form (a `menuitem` button). The
   session's end is exact: the expiry signed into the cookie at login
   (`sessionExpiry()` in `crypto.ts`; sessions do not slide), rendered as
-  `data-expires` (Unix seconds) and shown with `toLocaleDateString()`. It
+  `data-expires` (Unix seconds) and shown in the browser's time zone, in
+  English whatever the browser's language (`toLocaleDateString("en-US")`,
+  "January 19, 2027"; the done state and the download page were already). It
   ends sooner only if `UPLOAD_TOKEN` changes. The page never contains the
   token or the cookie value. Click toggles, Escape closes and refocuses
   the button, a click outside closes; Enter, Space or an arrow key on the
@@ -1880,6 +1882,32 @@ a normalized header. Following RFC 9110 §14:
   server when its answer is lost; a second one meanwhile is handled too
   ("Errors R2 raises at `complete`"). How long a `complete` takes on real
   R2 is not measured.
+- **Stalls** (seen on a real iPhone, where a connection can go silent
+  without an error): a part attempt with no upload progress and no answer
+  for 30 s (`STALL_MS`) is aborted and counts as a network failure, retried
+  with backoff against the 4 attempts. A slow uplink is not a stall: XHR
+  reports progress at least every 50 ms while bytes move, so a 50 MiB part
+  at 0.5 MB/s (100 s) reports all along; the 30 s cover a network
+  handover, the send buffer draining and the server storing the part. The
+  create gets the same 30 s for its answer; `complete` 60 s
+  (`COMPLETE_TIMEOUT_MS`), after which it is sent again no sooner than 5 s
+  later, as when its answer is lost (the first may still be running on
+  the server, which copes). **Test hook:** `__yeetE2E.stallMs` and
+  `__yeetE2E.completeTimeoutMs` lower them (never raise them).
+- **The animated background** (`src/client.ts`, on every page) stops
+  while an upload runs (`show()` sets `data-uploading` on `<html>`), while
+  the page is hidden and, with `prefers-reduced-motion: reduce`, after its
+  first frame (a still of the same look). `#shader-bg[data-shader]` says
+  `running` or `paused`. See [browser-upload.md](browser-upload.md),
+  "After the first iPhone test".
+- **Parts in flight:** 2; after a failed part attempt 1, and 2 again once
+  3 parts in a row (`RECOVER_AFTER`) are acknowledged; the next failure
+  drops it to 1 again. Single files and zips alike.
+- **The retry note** ("The connection hiccupped. Trying again…") goes
+  once no request is being retried: the worker posts `resumed` when a
+  retried part's next attempt sends bytes, and the page clears the note on
+  that, on the part's acknowledgement, or on `started` for a retried
+  create.
 - **Several files or a folder** (round 2C+2): the file picker takes
   several files, **Choose folder** a folder (`webkitdirectory`, hidden on
   a touch screen), and a drop either (folders read with

@@ -5,12 +5,10 @@
     "moduleResolution": "Bundler",
     "lib": ["ES2022"],
     "types": ["@cloudflare/workers-types"],
-    "jsx": "preserve",
-    "jsxImportSource": "solid-js",
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true
   },
   "include": ["src/**/*"],
-  "exclude": ["src/client.tsx", "src/upload"]
+  "exclude": ["src/client.ts", "src/upload"]
 }

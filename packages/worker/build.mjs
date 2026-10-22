@@ -1,5 +1,4 @@
 import * as esbuild from "esbuild";
-import { solidPlugin } from "esbuild-plugin-solid";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -25,12 +24,11 @@ function writeIfChanged(result) {
 
 writeIfChanged(
   await esbuild.build({
-    entryPoints: ["src/client.tsx"],
+    entryPoints: ["src/client.ts"],
     bundle: true,
     outfile: "public/client.js",
     format: "esm",
     minify: true,
-    plugins: [solidPlugin()],
     write: false,
   }),
 );

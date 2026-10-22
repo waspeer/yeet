@@ -35,6 +35,12 @@ export type ToWorker =
       resume?: Resume;
       /** For a zip of unknown size: the most parts the server completes (MAX_UNSIZED_PARTS). */
       maxUnsizedParts: number;
+      /**
+       * Test hook only (e2e): lower stall timeouts, in ms. The worker never
+       * waits longer than its own STALL_MS and COMPLETE_TIMEOUT_MS.
+       */
+      stallMs?: number;
+      completeTimeoutMs?: number;
     }
   /** Stop: abort requests in flight and delete the upload on the server. */
   | { type: "cancel" };
@@ -64,8 +70,10 @@ export type FromWorker =
   | { type: "progress"; sent: number; total: number }
   /** A zip started reading file `index` (1-based) of `count`. */
   | { type: "entry"; index: number; count: number; path: string }
-  /** A part failed and will be sent again after `delayMs`. */
+  /** A request failed and will be sent again after `delayMs` (`part` 0: create or complete). */
   | { type: "retrying"; part: number; attempt: number; delayMs: number }
+  /** A part's next attempt, after `retrying`, is sending bytes again. */
+  | { type: "resumed"; part: number }
   /** Every byte is sent; the server is assembling the file. */
   | { type: "finishing" }
   | { type: "done"; url: string }

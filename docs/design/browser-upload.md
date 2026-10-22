@@ -142,7 +142,8 @@ about half the page memory of `Uint8Array` bodies in WebKit.
 
 The page (`packages/worker/src/upload-page.ts`, `src/upload/`) uploads one
 file without zipping: a fresh Web Worker per upload, parts sent with XHR as
-`file.slice()` Blobs, 2 in flight (1 after the first retry), 4 attempts per
+`file.slice()` Blobs, 2 in flight (1 after the first retry; since the iPhone
+test, 2 again after 3 parts in a row succeed), 4 attempts per
 request with exponential backoff or `Retry-After`. Playwright 1.63 builds,
 local `wrangler dev`, 120 MiB (3 parts):
 
@@ -312,6 +313,46 @@ selection, collisions, Cancel with part records, no `DELETE` after
 again, the worker terminated), each zip checked with `check.py`, Python
 and `unzip -t` and per-entry SHA-256; `tests/node/upload-selection.spec.ts`
 (`planSelection()`); screenshots in `e2e/screenshots/2c2/<engine>/`.
+
+## After the first iPhone test (Safari, 5G and wifi, real Cloudflare)
+
+What a person saw on a real iPhone, and what the page does now (details
+in [api.md](api.md), "Upload page module"; tests in
+`e2e/tests/browser/upload-network.spec.ts`, `shader.spec.ts` and
+`page-look.spec.ts`):
+
+- **The retry note stayed** at 53% long after the upload had recovered.
+  It now goes once the retried part sends bytes again or is acknowledged.
+- **A silent connection hung forever:** iOS can drop a connection without
+  an error. A part attempt without progress or an answer for 30 s is now
+  aborted and retried like a network error (counting against the 4
+  attempts); the create gets 30 s, `complete` 60 s and then the usual
+  wait of at least 5 s before it is sent again.
+- **One failed part halved the throughput** (about 8 to 4 MB/s for the
+  remaining 11 parts): the page dropped to 1 part in flight for good. It
+  now goes back to 2 after 3 parts in a row succeed, and drops to 1 again
+  on the next failure.
+- **The animated background cost about 60% of the main thread** while
+  idle (Safari's Web Inspector: 60% with it, 0% without). It is drawn by
+  `src/client.ts` with the `shaders` library's core renderer (its Solid
+  component, used before, cannot be paused; the vanilla `createShader()`
+  can, but bundles every shader of the library), whose
+  `stopAnimation()` ends the frame loop and leaves the last frame on the
+  canvas. It stops while an upload runs (the upload page sets
+  `data-uploading` on `<html>`) and while the page is hidden, and goes on
+  afterwards; with `prefers-reduced-motion: reduce` it draws its first
+  frame and stops there: the same dithered look, standing still (a resize
+  draws one new frame). The download page has the same background and
+  behaves the same, uploads aside. Screenshots of both, animated and
+  still, in `e2e/screenshots/shader/<engine>/`. Side effect: the core
+  renderer runs without the Solid component's telemetry to shaders.com
+  and without its per-frame performance tracking.
+- **Blue button text** (Cancel): iOS Safari draws a button whose colour
+  the page leaves open in the system blue. The shared CSS now sets the
+  colour of every button and link.
+- **A Dutch date** between English labels: the account menu now shows the
+  session's end in English ("January 19, 2027") whatever the browser's
+  language.
 
 ## Untested
 

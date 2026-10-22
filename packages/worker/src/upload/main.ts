@@ -53,6 +53,21 @@ function maxUnsizedParts(): number {
     : MAX_UNSIZED_PARTS;
 }
 
+/**
+ * Test hook (e2e only): lower stall timeouts for the worker
+ * (`__yeetE2E.stallMs`, `__yeetE2E.completeTimeoutMs`), so the tests of a
+ * silent connection take seconds. The worker only ever takes a lower value.
+ */
+function testTimeouts(): { stallMs?: number; completeTimeoutMs?: number } {
+  const hook = (globalThis as { __yeetE2E?: Record<string, unknown> }).__yeetE2E ?? {};
+  const out: { stallMs?: number; completeTimeoutMs?: number } = {};
+  for (const key of ["stallMs", "completeTimeoutMs"] as const) {
+    const value = hook[key];
+    if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) out[key] = value;
+  }
+  return out;
+}
+
 /** Used if the expiry choice is somehow unusable: the guide's 30 days. */
 const DEFAULT_EXPIRES_IN = 30 * 24 * 60 * 60;
 const MAX_EXPIRES_IN = 365 * 24 * 60 * 60;
@@ -148,12 +163,20 @@ let zone = "";
  */
 let identity = { name: "", size: 0, lastModified: 0 };
 
+/** Shown while a request is being retried, until it gets through (see retried()). */
+const HICCUP = "The connection hiccupped. Trying again…";
+/** Requests the worker is retrying: part numbers, 0 for create or complete. */
+let retryingParts = new Set<number>();
+
 let samples: { at: number; sent: number }[] = [];
 let wakeLock: WakeLockSentinel | null = null;
 
 function show(next: State): void {
   state = next;
   for (const [name, section] of Object.entries(sections)) section.hidden = name !== next;
+  // The animated background (client.ts) stops while this is set: its
+  // frames cost the main thread CPU the upload is better off with.
+  document.documentElement.toggleAttribute("data-uploading", next === "uploading");
 }
 
 function formatMB(bytes: number): string {
@@ -507,6 +530,7 @@ function start(chosenPlan: Plan, opts = chosenOptions()): void {
   completing = false;
   cancelButton.hidden = false;
   samples = [{ at: performance.now(), sent: 0 }];
+  retryingParts = new Set();
   idleNote.textContent = "";
   idleError.hidden = true;
   upNote.textContent = resume ? "Continuing where it stopped…" : note;
@@ -541,6 +565,7 @@ function start(chosenPlan: Plan, opts = chosenOptions()): void {
     ...(opts.password ? { password: opts.password } : {}),
     ...(resume ? { resume } : {}),
     maxUnsizedParts: maxUnsizedParts(),
+    ...testTimeouts(),
   } satisfies ToWorker);
   void keepAwake();
 }
@@ -550,9 +575,14 @@ function onMessage(message: FromWorker): void {
     case "started":
       uploadId = message.id;
       partSize = message.partSize;
+      retried(0);
       break;
     case "part":
       parts.set(message.part.part_number, message.part.etag);
+      retried(message.part.part_number);
+      break;
+    case "resumed":
+      retried(message.part);
       break;
     case "progress":
       renderProgress(message.sent, message.total);
@@ -563,7 +593,8 @@ function onMessage(message: FromWorker): void {
       break;
     }
     case "retrying":
-      upNote.textContent = "The connection hiccupped. Trying again…";
+      retryingParts.add(message.part);
+      upNote.textContent = HICCUP;
       break;
     case "finishing": {
       completing = true;
@@ -632,6 +663,16 @@ function onMessage(message: FromWorker): void {
     case "cancelled":
       break;
   }
+}
+
+/**
+ * A request that was being retried got through: its new attempt is sending
+ * bytes again (`resumed`), or it succeeded. Once none is left, the note goes
+ * (on a real iPhone it once stayed for the rest of the upload).
+ */
+function retried(part: number): void {
+  if (!retryingParts.delete(part) || retryingParts.size > 0) return;
+  if (upNote.textContent === HICCUP) upNote.textContent = "";
 }
 
 /** "Works for 30 days, until Nov 9, 2026." */
