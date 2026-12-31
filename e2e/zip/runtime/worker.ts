@@ -4,8 +4,9 @@
 //
 //   GET /info                       runtime and CompressionStream formats
 //   GET /zip?sizes=known|unknown|mixed&compress=0|1&tz=<minutes east of UTC>
+//   GET /read-ahead?size=&chunk=&take=   input read when the output stops being taken
 
-import { formats, buildZip, type Sizes } from "./harness.ts";
+import { formats, buildZip, readAhead, type Sizes } from "./harness.ts";
 
 export default {
   async fetch(request: Request): Promise<Response> {
@@ -15,6 +16,10 @@ export default {
         userAgent: navigator.userAgent,
         formats: await formats(),
       });
+    }
+    if (url.pathname === "/read-ahead") {
+      const n = (name: string) => Number(url.searchParams.get(name));
+      return Response.json(await readAhead(n("size"), n("chunk"), n("take")));
     }
     if (url.pathname === "/zip") {
       const tz = url.searchParams.get("tz");

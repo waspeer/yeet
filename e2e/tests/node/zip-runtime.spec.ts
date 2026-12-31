@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { writeFile } from "node:fs/promises";
 import { expect, startServer, test } from "../../lib/index.js";
+import { MiB } from "../../zip/backpressure.js";
 import { fixtureEntries } from "../../zip/fixtures.js";
 import { failures, manifestOf, validateZip } from "../../zip/validate.js";
 
@@ -64,6 +65,15 @@ test("workerd (no nodejs_compat): fixture zips pass check.py and the local reade
       });
       expect(failures(results), query).toEqual([]);
     }
+    // A known limitation, pinned (docs/design/zip.md, "Backpressure"):
+    // workerd's CompressionStream takes in all of its input while the output
+    // waits, so nothing may zip deflated files inside the Worker as it is.
+    // If this fails because less was read, workerd changed: update the docs.
+    const size = 32 * MiB;
+    const res = await fetch(
+      `${worker.baseURL}/read-ahead?size=${size}&chunk=${MiB}&take=${4 * MiB}`,
+    );
+    expect(await res.json()).toMatchObject({ read: size, totalRead: size });
   } finally {
     await worker.stop();
   }
