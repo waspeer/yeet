@@ -37,7 +37,11 @@ export interface ZipEntry {
   stream?: () => ReadableStream<Uint8Array>;
 }
 
-/** Anything with a writable and a readable side: CompressionStream, Duplex.toWeb(zlib.createDeflateRaw()), ... */
+/**
+ * Anything with a writable and a readable side, such as CompressionStream. It
+ * must wait for its output to be read (docs/design/zip.md, "Backpressure"):
+ * Duplex.toWeb(zlib.createDeflateRaw()) does not on every Node version.
+ */
 export interface ByteTransform {
   writable: WritableStream<Uint8Array>;
   readable: ReadableStream<Uint8Array>;
@@ -128,7 +132,8 @@ export function isCompressedPath(path: string): boolean {
 /**
  * Create a ZIP archive as a byte stream. Entries are consumed lazily, one at a
  * time, as the returned stream is read; nothing is buffered beyond the chunk
- * in flight and one central-directory record (~100 bytes) per entry.
+ * in flight, what the deflate transform holds, and one central-directory
+ * record (~100 bytes) per entry.
  *
  * The stream errors on an invalid or duplicate path, a source error, or a
  * size that does not match `entry.size`. Output written before the error is

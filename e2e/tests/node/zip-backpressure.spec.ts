@@ -92,7 +92,7 @@ test.describe("the CLI's zip options", () => {
     });
   }
 
-  test("a compressor that breaks fails its output and cancels its input", async () => {
+  test("a compressor that breaks fails its input, which cancels the source", async () => {
     const { readable, writable } = cliZipOptions(false).deflateRaw!();
     const source = countedEntry(8 * MiB, MiB);
     // Not bytes: zlib refuses it.

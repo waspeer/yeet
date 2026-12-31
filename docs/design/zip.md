@@ -226,8 +226,10 @@ stops growing:
   20.20.2 or 22.23.3 (read from the sources of those tags).
 - **The CLI** therefore wraps `zlib.createDeflateRaw()` itself (`deflate.ts`): a write settles when
   zlib has compressed the chunk and its output was taken, and output is read only on pull. **The
-  bound is five chunks of 1 MiB, whatever the size of the input:** one in the file's stream, up to
-  two in the counting transform, one in the compressor's queue and one being compressed. The zip
+  bound is five chunks of 1 MiB in memory, whatever the size of the input:** one in the file's
+  stream, up to two in the counting transform, one in the compressor's queue and one being
+  compressed. On top of that, at most 64 KiB of finished output waits. For very compressible data
+  that stands for more input (silence: 11 to 23 MiB read ahead, with flat memory). The zip
   is byte for byte the same, and as fast: Node 20.20, 22.22, 24.24 and 26.9, 256 MiB of noise,
   text, a noisy tone and zeros, median of 5, are all within 3 % of `Duplex.toWeb()`.
 - **The browsers** need nothing: at most three chunks, 12 MiB with the upload page's 4 MiB slices.
@@ -902,7 +904,7 @@ Also: "compression choice" (M28 inverted heuristic, M29 `--store` ignored) and "
    workflow now drives Explorer's zip handler on a Windows Server runner, including both
    cases (see [Windows (GitHub Actions)](#windows-github-actions)). A double-click on a
    desktop Windows is still open.
-2. **`Duplex.toWeb` (resolved).** It is experimental in the Node docs and had no backpressure in
+2. **`Duplex.toWeb` (resolved).** It had no backpressure in
    many versions; the CLI wraps `zlib` itself now (see [Backpressure](#backpressure)).
 3. **Files that change while zipping.**
    - Size known and changed: the zip errors, and the upload must be aborted.
