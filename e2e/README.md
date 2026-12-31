@@ -90,7 +90,8 @@ Projects:
 With `YEET_E2E_MEASURE=1` there are three more projects, `measure-chromium`,
 `measure-webkit` and `measure-firefox` (`tests/measure/*`, opt-in measurements that are never
 part of a normal run): `YEET_E2E_MEASURE=1 npm run verify -- --project=measure-chromium
---workers=1` prints the browser's RSS while the upload page zips a 1 GiB folder.
+--workers=1` prints the browser's RSS while the upload page zips a 1 GiB folder
+(`YEET_E2E_MEASURE_MBPS=<n>` limits the upload to n MB/s).
 
 Environment knobs: `YEET_E2E_WORKERS=<n>` (parallel Playwright workers,
 default 2 so a run does not max out a laptop; raise it on a bigger machine),
@@ -257,17 +258,20 @@ All exported from `lib/index.ts`.
   `YEET_STUB_FREE_BYTES=<n>` makes `fs.statfs` report n free bytes, and
   `YEET_STUB_SLOW_READ_MS=<ms>` delays each read of a file named `slow*` (so zipping can be
   interrupted), and `YEET_STUB_ENOSPC_AFTER=<n>` makes writes to the temporary
-  `upload.zip` fail with `ENOSPC` after n bytes. The CLI's own test hooks: `YEET_TEST_MAX_UNSIZED_PARTS` lowers its 100-part
+  `upload.zip` fail with `ENOSPC` after n bytes. `YEET_STUB_READ_LOG=<path>` keeps the bytes read
+  so far from files named `counted*` in that file, and `YEET_STUB_OLD_TOWEB=1` gives the CLI
+  `Duplex.toWeb()` as in Node 20 and 22, without backpressure (`lib/old-to-web.mjs`). The CLI's own test hooks: `YEET_TEST_MAX_UNSIZED_PARTS` lowers its 100-part
   cap for zips of unknown size, `YEET_TEST_ZIP_SIZE_BOUND` lowers its worst-case zip size (never raises it),
   `YEET_TEST_PROGRESS_UNTHROTTLED=1` draws the progress line at every change (not at most every 100 ms).
 
 ### Stand-in server — `stand-in.ts`
 
-- `standIn(partSize, onRequest?)`: a local stand-in for the upload API that records every
+- `standIn(partSize, onRequest?, beforeBody?)`: a local stand-in for the upload API that records every
   request (`requests`, `puts()`, `create()`, `creates()`, `completes()`, `deletes()`,
   `zip()` for the parts in order) and answers like the Worker with any part size, so a few
   KB take hundreds of parts. `onRequest` may act on a request and return a status to send
-  instead, or `"hold"` to never answer. Uploads are named `up1`, `up2`, … Pass `env` to
+  instead, or `"hold"` to never answer. `beforeBody(partNumber)` holds a part back before its
+  body is read, which throttles the CLI. Uploads are named `up1`, `up2`, … Pass `env` to
   `cli()`. Used by `tests/node/cli-zip*.spec.ts`.
 
 ### Zip — `zip/`

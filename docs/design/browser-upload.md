@@ -291,11 +291,21 @@ MiB: "compressed" is 4 noise WAVs and 4 mostly silent WAVs (zip 563 MB),
   in phase 0b (Playwright's WebKit keeps every in-memory upload body; not
   Safari). Its WebContent process (the page and the worker) reached about
   935 MiB in both runs, so it does not grow with the zip, but it is far
-  above the 278 MiB the 0b prototype measured in a WKWebView. Whether
-  that is Playwright's build, a garbage collector in no hurry, or the
+  above the 278 MiB the 0b prototype measured in a WKWebView. It is not
+  the zip reading ahead of the upload (see below). Whether it is
+  Playwright's build, a garbage collector in no hurry, or the
   page, is not known; **a real Safari / iPhone measurement is needed**.
 - **Firefox:** not usable for memory (Playwright's instrumentation, as in
   0b); +1.24 to +1.26 GB for both sizes, released afterwards.
+- **With a slow uplink** (`YEET_E2E_MEASURE_MBPS=25`, "compressed", one
+  run each): Chromium 493 MiB before, peak 876 MiB (+383), largest
+  process 451 MiB; WebKit 598 MiB before, peak 2137 MiB (+1539),
+  WebContent 986 MiB, Networking 787 MiB. About the same as without the
+  limit: every engine's `CompressionStream` applies backpressure (at most
+  12 MiB of input ahead, [zip.md](zip.md), "Backpressure"), and the
+  worker stops reading while its parts wait
+  (`tests/browser/zip-backpressure.spec.ts`). The CLI's read-ahead bug
+  was Node's, so its fix changes nothing here.
 - **Not measured:** the kernel's lifetime peak (`vmmap`), real Safari,
   an iPhone, real uplinks. Throughput here is local (8 parts to
   `wrangler dev`); the silent WAVs compress quickly, so these times are

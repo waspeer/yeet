@@ -62,6 +62,11 @@ printed one link per file.
   characters as two columns) and leaves out the file count, the speed and
   the sizes, in that order, instead of wrapping and repeating at every
   update.
+- Compressing a large file on a slow connection no longer fills the memory.
+  On Node 20 and 22 (and 24 before 24.19, 26 before 26.4) the whole file could
+  be read ahead of the upload: 2.4 GB of memory for a 2 GiB file at 25 MB/s,
+  now about 0.4 GB for any size. The percentage follows the upload there too,
+  instead of jumping to 100% early.
 - The percentage never goes backwards. It went back when a part was retried
   (the bytes its failed try had sent were taken off), and in a compressed zip
   that is streamed, whose progress assumed that every zip byte stood for the
