@@ -155,29 +155,6 @@ jobs:
         run: |
           python -I -X utf8 e2e/zip/windows/make-control.py "$env:RUNNER_TEMP\zips"
 
-      # Temporary (2026-12-31): tar.exe 3.8.9 skips every non-ASCII name.
-      - name: Diagnose tar.exe and non-ASCII names
-        continue-on-error: true
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $false
-          $tar = "$env:SystemRoot\System32\tar.exe"
-          Set-Location "$env:RUNNER_TEMP\zips"
-          New-Item -ItemType Directory "$env:RUNNER_TEMP\net" | Out-Null
-          Expand-Archive names.zip "$env:RUNNER_TEMP\net\src"
-          Compress-Archive "$env:RUNNER_TEMP\net\src\*" "$env:RUNNER_TEMP\net\net.zip"
-          "code page: $(chcp.com); LANG=$env:LANG LC_ALL=$env:LC_ALL"
-          foreach ($locale in "", "en_US.UTF-8", "C.UTF-8", ".UTF-8") {
-            if ($locale) { $env:LC_ALL = $locale } else { Remove-Item Env:LC_ALL -ErrorAction SilentlyContinue }
-            foreach ($zip in "names.zip", "control-names.zip", "$env:RUNNER_TEMP\net\net.zip") {
-              $dest = "$env:RUNNER_TEMP\net\out"
-              Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue
-              New-Item -ItemType Directory $dest | Out-Null
-              $out = & $tar -xf $zip -C $dest 2>&1
-              "LC_ALL='$locale' $(Split-Path -Leaf $zip): exit $LASTEXITCODE, $((Get-ChildItem $dest -Recurse -File).Count) files, $(@($out | Select-String 'unreadable').Count) names skipped"
-            }
-          }
-          exit 0
-
       - name: Extract every zip with every reader
         run: |
           node e2e/zip/windows/run-readers.mjs --archives "$env:RUNNER_TEMP\zips" --results "$env:RUNNER_TEMP\results" --work "$env:RUNNER_TEMP\readers" --label "Readers on Windows: zips made with zip.ts"

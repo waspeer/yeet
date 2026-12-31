@@ -482,14 +482,22 @@ async function main() {
   if (failed.length || unused.length) process.exitCode = 1;
 }
 
+const nonAscii = (s) => /[^\x00-\x7f]/.test(s);
+
 /** PASS, XFAIL (every problem is an expected failure) or FAIL. */
 function judge(result, expectedList) {
+  const someNonAscii = result.problems.some((p) => nonAscii(p.entry));
+  // `names: "non-ascii"`: only entries with such a name, and a problem of the
+  // whole run (an exit code) only when one of those is among the problems.
+  const nameCovered = (x, p) =>
+    x.names !== "non-ascii" || (p.entry ? nonAscii(p.entry) : someNonAscii);
   const covered = (p) => {
     const x = expectedList.find(
       (x) =>
         x.re.reader.test(result.reader) &&
         x.re.archive.test(result.archive) &&
-        x.re.kind.test(p.kind),
+        x.re.kind.test(p.kind) &&
+        nameCovered(x, p),
     );
     if (x) x.used++;
     return x;

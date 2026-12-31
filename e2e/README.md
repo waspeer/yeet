@@ -290,8 +290,10 @@ needs a person, is in "Windows (GitHub Actions)" in `docs/design/zip.md`. The sc
   manifest, runs `check.py`, and writes `summary.md` and `results.json`.
 - `shell-extract.ps1`: the Explorer reader (`Shell.Application` `CopyHere`).
 - `cli-upload.ts`: the built CLI against `lib/stand-in.ts`, with Windows paths.
+- `make-control.py`: adds a control archive, the names of `names.zip` zipped by Python;
+  reported, never failing the run.
 - `expected-failures.json`: known reader failures, each `{reader, archive, kind, reason}`
-  (`*` matches anything). A listed failure that stops happening fails the run too.
+  (`*` matches anything; `"names": "non-ascii"` limits it to entries with such a name). A listed failure that stops happening fails the run too.
 
 They also run on macOS and Linux, with `tar` (bsdtar) and `unzip` as the readers, to try
 the scripts themselves. macOS bsdtar fails `names` there because it writes names in NFD:

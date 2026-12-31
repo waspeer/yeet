@@ -1,1 +1,23 @@
-[]
+[
+  {
+    "reader": "tar",
+    "archive": "*",
+    "kind": "exit",
+    "names": "non-ascii",
+    "reason": "tar.exe 3.8.9 (libarchive 3.8.9, on Windows Server 2025) skips every entry with a non-ASCII name, also in zips made by Python and by Compress-Archive; 3.8.4 did not. Not specific to yeet's zips."
+  },
+  {
+    "reader": "tar",
+    "archive": "*",
+    "kind": "missing",
+    "names": "non-ascii",
+    "reason": "tar.exe 3.8.9 (libarchive 3.8.9, on Windows Server 2025) skips every entry with a non-ASCII name, also in zips made by Python and by Compress-Archive; 3.8.4 did not. Not specific to yeet's zips."
+  },
+  {
+    "reader": "tar",
+    "archive": "*",
+    "kind": "dir-missing",
+    "names": "non-ascii",
+    "reason": "tar.exe 3.8.9 (libarchive 3.8.9, on Windows Server 2025) skips every entry with a non-ASCII name, also in zips made by Python and by Compress-Archive; 3.8.4 did not. Not specific to yeet's zips."
+  }
+]

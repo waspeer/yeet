@@ -477,7 +477,9 @@ to `main` and `claude/**`, and by hand. The scripts are in `e2e/zip/windows/` (s
 
   Per reader and archive, it compares the exact set of names as NTFS returns them (NFC,
   emoji, CJK, the sanitized names) and the empty folders, and each file's size, SHA-256 and
-  mtime (within 2 s). `check.py` checks each archive's structure.
+  mtime (within 2 s). `check.py` checks each archive's structure. A control archive with
+  the names of (a), zipped by Python (`make-control.py`), goes through the readers too; it is
+  reported but never fails the run, and tells a reader's own fault from one in `zip.ts`.
 
 - **cli** (Node 20, the oldest supported, and Node 24). Builds the CLI, which also
   type-checks it; the CLI has no unit tests of its own. Then it runs `check-zip-copies.mjs`
@@ -497,6 +499,13 @@ with a reason in `e2e/zip/windows/expected-failures.json` (by reader, archive an
 problem). A listed failure that stops happening also fails the run. Results are in the job
 summary and in the `windows-*-results` artifacts. The small zips are kept as the
 `windows-test-zips` artifact, ready for the checks below.
+
+**Known reader failure: `tar.exe` 3.8.9 skips every entry with a non-ASCII name** ("Archive
+entry has empty or unreadable filename"), seen since the runner image of 2026-12-31; 3.8.4
+extracted them (2026-10-12). It is not specific to yeet: the same names zipped by Python and
+by Windows' own `Compress-Archive` are skipped the same way, also with `LC_ALL` set to a UTF-8
+locale (measured in run 52962346919). Explorer and both versions of `Expand-Archive` extract
+them. The exception covers non-ASCII names only: a missing ASCII name still fails the run.
 
 What this does not cover, and still needs a person:
 
