@@ -161,7 +161,8 @@ size at create, which lifts the server's 100-part limit for uploads of unknown s
   re-chunker that cuts fixed 50 MiB R2 parts, `fetch` bodies, `Response` in a Worker. The
   total length is known only when the stream ends, and the upload API takes the size at
   `complete`. Pull-based: nothing is produced ahead of the consumer except the chunk in
-  flight. State per entry is one central-directory record (~100 bytes plus the name).
+  flight (stored entries) or what the compressor lets through (see
+  [Backpressure](#backpressure)). State per entry is one central-directory record (~100 bytes plus the name).
 - **`size` is optional but should always be passed** by yeet's callers. It is the only way to
   avoid ZIP64 local headers without seeking back. It also detects files that change while
   being zipped (a size mismatch errors the stream, tested).
@@ -193,11 +194,51 @@ const counted = (s: ReadableStream<Uint8Array>) =>
 entries.map((e) => ({ ...e, stream: () => counted(e.stream!()) }));
 ```
 
-The zip pulls with backpressure, so bytes pulled from a source track bytes consumed within a
-few chunks. That is the pipe-chain buffering, which is 64 KiB chunks in the tests. The
+With a compressor that applies backpressure (see [Backpressure](#backpressure)), bytes pulled
+from a source track bytes consumed within a few chunks of whatever size the source yields. The
 progress total is the sum of `size`. To track upload progress (compressed bytes), count the
 zip output, which the uploader sees anyway. "File k of n" also falls out of the wrapper: a
 source is pulled only after the previous entry finished.
+
+### Backpressure
+
+`zip.ts` pulls a deflated entry through `source → counting TransformStream → deflateRaw()`. Its
+own generator and `ReadableStream`, the counting transform and the callers' re-chunkers
+(`sendParts()` in the CLI, `sendZip()` in the upload page's worker) all wait for their consumer.
+How far the source is read ahead is therefore up to the compressor. Measured with an
+incompressible entry, a consumer that takes a few MiB and stops, and the input counted once it
+stops growing:
+
+| Compressor                                                            | Input read beyond the output taken                   |
+| --------------------------------------------------------------------- | ---------------------------------------------------- |
+| `Duplex.toWeb(zlib)` and `CompressionStream`, Node 20.20, 22.22, 26.3 | **everything** (300 of 300 MiB)                      |
+| the same, Node 24.22, 24.24, 26.9                                     | 2 MiB (1 MiB chunks)                                 |
+| `deflateRaw()` in `packages/cli/src/deflate.ts`, Node 20, 22 and 24   | 2 MiB (1 MiB chunks)                                 |
+| `CompressionStream`, Chromium 153 and Firefox 155                     | 128 KiB (64 KiB chunks), 8 MiB (4 MiB chunks)        |
+| `CompressionStream`, WebKit 26.6                                      | about 210 KiB (64 KiB chunks), 12 MiB (4 MiB chunks) |
+| `CompressionStream`, workerd (local)                                  | **everything** (48 of 48 MiB)                        |
+
+- **Node: the writable side.** The adapter behind `Duplex.toWeb()` (and `CompressionStream`,
+  which uses it) passed the stream's `writableHighWaterMark`, a number of bytes (16,384, or
+  65,536 since Node 22), as a queuing strategy without a `size()`. So it counted chunks, and
+  65,536 chunks of 1 MiB fit in the queue. zlib itself waits for its output to be read, and so does
+  the readable side. Fixed in Node 24.19.0 and 26.4.0 (nodejs/node `ca406b2b9a`); not in
+  20.20.2 or 22.23.3 (read from the sources of those tags).
+- **The CLI** therefore wraps `zlib.createDeflateRaw()` itself (`deflate.ts`): a write settles when
+  zlib has compressed the chunk and its output was taken, and output is read only on pull. **The
+  bound is five chunks of 1 MiB, whatever the size of the input:** one in the file's stream, up to
+  two in the counting transform, one in the compressor's queue and one being compressed. The zip
+  is byte for byte the same, and as fast: Node 20.20, 22.22, 24.24 and 26.9, 256 MiB of noise,
+  text, a noisy tone and zeros, median of 5, are all within 3 % of `Duplex.toWeb()`.
+- **The browsers** need nothing: at most three chunks, 12 MiB with the upload page's 4 MiB slices.
+- **workerd** settles each write at once and keeps the output in memory, however much there is.
+  Nothing zips inside the Worker today (only the upload page does). A Worker that would must
+  store, or bring its own `deflateRaw`. The same goes for the default `CompressionStream` in an
+  affected Node, which the CLI does not use. Both are left as they are.
+
+Tests: `zip-backpressure.spec.ts` (node and browser), the workerd limitation in
+`zip-runtime.spec.ts`. As a current Node hides the bug, the node tests put the old
+`Duplex.toWeb()` behaviour in place first (`e2e/lib/old-to-web.mjs`).
 
 ## Format decisions
 
@@ -265,7 +306,7 @@ and, for the CLI's side (pre-flight collisions, renames), `e2e/tests/node/cli-zi
 
 | Runtime                  | Deflate                                                                                                               | CRC-32                                                 |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| CLI (Node)               | inject `Duplex.toWeb(zlib.createDeflateRaw({ level: 1 }))`                                                            | inject `zlib.crc32` if present, else default `crc32Js` |
+| CLI (Node)               | inject `deflateRaw(1)` (`deflate.ts`, around `zlib.createDeflateRaw()`)                                               | inject `zlib.crc32` if present, else default `crc32Js` |
 | Browser upload page      | default `CompressionStream("deflate-raw")` (no level control)                                                         | default `crc32Js`                                      |
 | Worker (if it ever zips) | default `CompressionStream`, but only `compress: false` is realistic under CPU limits (~80–130 MB/s measured locally) | default `crc32Js`                                      |
 
@@ -309,8 +350,9 @@ Readers used for this table: `unzip -t`, Python `zipfile`, `ditto`, `7za t`.
 - **Conclusion:** with zlib injected, `engines.node >=20` stays valid. Node 20 reached
   end-of-life in April 2026, so moving to `>=22` is reasonable for other reasons, but zip does
   not force it.
-- **`Duplex.toWeb`** exists in every tested version. It is still marked experimental in the
-  Node docs (see risks).
+- **`Duplex.toWeb`** exists in every tested version, but has no backpressure before 24.19 and
+  26.4, nor in 20.x and 22.x (see [Backpressure](#backpressure)). The CLI no longer uses it; the
+  "zlib injected" column was measured with it.
 
 ## Runtime matrix (fixtures zipped by the same `zip.ts`, then validated on macOS)
 
@@ -637,7 +679,7 @@ above typical uplinks, so the defaults are fine there.
   removed while the folder is read is an error naming it (round 2B.1), and so is a
   top-level argument that is a link loop.
 - `packages/cli/src/upload-zip.ts` (`uploadZip()`) zips with `zlib.createDeflateRaw({ level: 1 })`
-  via `Duplex.toWeb` and `zlib.crc32` when present (`compress: false` with `--store`), opens
+  (wrapped in `deflate.ts`, see [Backpressure](#backpressure)) and `zlib.crc32` when present (`compress: false` with `--store`), opens
   each file only when the zip reaches it, and cuts the output into parts of exactly
   `part_size` (the last shorter), three in flight, the zip paused while they are. How the
   size reaches the server (round 2B.1; until then a compressed zip stopped before part 151,
@@ -675,12 +717,23 @@ above typical uplinks, so the defaults are fine there.
   the upload) quits at once; the server's cleanup removes the upload. (Before round 2B.1 a
   Ctrl-C after a failure other than Ctrl-C was ignored for up to 30 s.)
 
-- **Memory** (measured, not derived): peak RSS of the CLI is about 0.3–0.5 GB, flat in the
+- **Memory** (measured, not derived): peak RSS of the CLI is about 0.3–0.4 GB, flat in the
   input size, more than the four 50 MiB part buffers alone (the request bodies, zlib and
-  V8's heap add to them). The round 2B verifier measured 317–516 MB, from 256 MiB to 4 GiB
-  of input (streamed). Round 2B.1, `/usr/bin/time -l`, random data, 50 MiB parts, a local
-  server that discards the bodies, one run each: 256 MiB streamed 271 MB, through the
-  temporary file 443 MB; 1 GiB streamed 477 MB, through the temporary file 489 MB.
+  V8's heap add to them). `/usr/bin/time -l`, one file of random data, streamed, 50 MiB parts,
+  a local server that takes 25 MB/s in all, one run each, with `Duplex.toWeb()` (before) and
+  with `deflate.ts` (after):
+
+  | Input   | Node 22.22.2 before | after   | Node 24.24.0 before | after   |
+  | ------- | ------------------- | ------- | ------------------- | ------- |
+  | 256 MiB | 566 MiB             | 313 MiB | 359 MiB             | 331 MiB |
+  | 1 GiB   | 1394 MiB            | 382 MiB | 384 MiB             | 332 MiB |
+  | 2 GiB   | 2415 MiB            | 385 MiB | not run             | not run |
+
+  Earlier measurements (round 2B: 317–516 MB from 256 MiB to 4 GiB; round 2B.1: 271–489 MB)
+  looked flat too and missed the read-ahead: their server took the zip as fast as it was made,
+  so nothing piled up in front of the compressor. **Measure memory with a consumer slower than
+  the compressor.**
+
 - Progress: the CLI's usual line (stderr, TTY only), with the input bytes whose output has
   been uploaded as the count and "file k of n" after it.
 
@@ -849,8 +902,8 @@ Also: "compression choice" (M28 inverted heuristic, M29 `--store` ignored) and "
    workflow now drives Explorer's zip handler on a Windows Server runner, including both
    cases (see [Windows (GitHub Actions)](#windows-github-actions)). A double-click on a
    desktop Windows is still open.
-2. **`Duplex.toWeb` is experimental in Node docs.** If it changes, wrap `zlib` in a small
-   hand-written `TransformStream` instead. The interface is unaffected.
+2. **`Duplex.toWeb` (resolved).** It is experimental in the Node docs and had no backpressure in
+   many versions; the CLI wraps `zlib` itself now (see [Backpressure](#backpressure)).
 3. **Files that change while zipping.**
    - Size known and changed: the zip errors, and the upload must be aborted.
    - Same size, different content: the CRC still matches what was read, so the archive is

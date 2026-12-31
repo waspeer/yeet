@@ -11,9 +11,10 @@ import { createReadStream } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import os from "node:os";
 import { join } from "node:path";
-import { Duplex, Readable } from "node:stream";
+import { Readable } from "node:stream";
 import zlib from "node:zlib";
 import { generatedStream, noise, wavFill } from "../fixtures.ts";
+import { deflateRaw } from "../../../packages/cli/src/deflate.ts";
 import { createZip, crc32Js, type ByteTransform } from "../../../packages/cli/src/zip.ts";
 
 const RUNS = Number(process.argv.slice(2).find((a) => /^\d+$/.test(a)) ?? 3);
@@ -55,10 +56,10 @@ const compressors: [string, () => ByteTransform][] = [
   ],
   ...[1, 3, 6].map(
     (level) =>
-      [
-        `zlib level ${level} (Duplex.toWeb)`,
-        () => Duplex.toWeb(zlib.createDeflateRaw({ level })) as unknown as ByteTransform,
-      ] as [string, () => ByteTransform],
+      [`zlib level ${level} (deflate.ts)`, () => deflateRaw(level)] as [
+        string,
+        () => ByteTransform,
+      ],
   ),
 ];
 

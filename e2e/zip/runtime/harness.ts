@@ -4,6 +4,7 @@
 // (CompressionStream, crc32Js). Only Web APIs, no Node.
 
 import { createZip, type ZipEntry, type ZipOptions } from "../../../packages/worker/src/zip.ts";
+import { countedEntry, takeAndStop } from "../backpressure.ts";
 import { fixtureEntries } from "../fixtures.ts";
 
 export type Sizes = "known" | "unknown" | "mixed";
@@ -57,4 +58,22 @@ export async function buildZip(
   let entries = fixtureEntries({ sizes });
   if (options.viaFiles) entries = await asFiles(entries);
   return bytesOf(createZip(entries, options));
+}
+
+/**
+ * Zip one incompressible entry with the runtime's own CompressionStream,
+ * take `take` bytes, stop, and report the input read by then; then read the
+ * rest and report the totals.
+ */
+export async function readAhead(size: number, chunkSize: number, take: number) {
+  const source = countedEntry(size, chunkSize);
+  const reader = createZip([source.entry]).getReader();
+  const { taken, read } = await takeAndStop(reader, source.read, take);
+  let zipSize = taken;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    zipSize += value.length;
+  }
+  return { taken, read, zipSize, totalRead: source.read() };
 }

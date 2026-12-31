@@ -9,10 +9,17 @@
 // - YEET_STUB_ENOSPC_AFTER=<n>: writes to a file named "upload.zip" (the
 //   CLI's temporary zip) fail with ENOSPC once n bytes have been written, as
 //   on a disk that fills up after the free-space check.
+// - YEET_STUB_READ_LOG=<path>: the bytes read so far from files whose name
+//   starts with "counted" are kept in the file at that path.
+// - YEET_STUB_OLD_TOWEB=1: Duplex.toWeb() as in Node 20 and 22 (old-to-web.mjs).
 
 import fsp from "node:fs/promises";
+import { writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { syncBuiltinESMExports } from "node:module";
+import { stubOldToWeb } from "./old-to-web.mjs";
+
+if (process.env.YEET_STUB_OLD_TOWEB) stubOldToWeb();
 
 const free = process.env.YEET_STUB_FREE_BYTES;
 if (free) {
@@ -62,6 +69,24 @@ if (slowMs > 0) {
       handle.read = async (...args) => {
         await new Promise((resolve) => setTimeout(resolve, slowMs));
         return realRead(...args);
+      };
+    }
+    return handle;
+  };
+}
+
+const readLog = process.env.YEET_STUB_READ_LOG;
+if (readLog) {
+  let total = 0;
+  const realOpen = fsp.open;
+  fsp.open = async (path, ...rest) => {
+    const handle = await realOpen(path, ...rest);
+    if (basename(String(path)).startsWith("counted")) {
+      const realRead = handle.read.bind(handle);
+      handle.read = async (...args) => {
+        const r = await realRead(...args);
+        writeFileSync(readLog, String((total += r.bytesRead)));
+        return r;
       };
     }
     return handle;

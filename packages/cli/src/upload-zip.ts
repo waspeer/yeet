@@ -24,9 +24,9 @@ import { rmSync } from "node:fs";
 import fsp, { mkdtemp, open, rm, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Duplex } from "node:stream";
 import zlib from "node:zlib";
 import { api, withRetries, type Config } from "./api.js";
+import { deflateRaw } from "./deflate.js";
 import { MAX_DELETE_ROUNDS, maxUnsizedParts } from "./limits.js";
 import type { Plan } from "./selection.js";
 import { CONCURRENCY, countingStream, formatSize, Progress } from "./transfer.js";
@@ -34,7 +34,6 @@ import {
   createZip,
   isCompressedPath,
   storedZipSize,
-  type ByteTransform,
   type ZipEntry,
   type ZipOptions,
 } from "./zip.js";
@@ -150,7 +149,7 @@ export function cliZipOptions(store: boolean): ZipOptions {
   const crc32 = (zlib as { crc32?: (data: Uint8Array, previous: number) => number }).crc32;
   return {
     compress: !store,
-    deflateRaw: () => Duplex.toWeb(zlib.createDeflateRaw({ level: 1 })) as unknown as ByteTransform,
+    deflateRaw: () => deflateRaw(1),
     ...(crc32 ? { crc32 } : {}),
   };
 }

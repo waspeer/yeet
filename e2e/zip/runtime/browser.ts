@@ -1,7 +1,7 @@
 // Browser harness for tests/browser/zip-runtime.spec.ts, bundled into an IIFE
 // that exposes `window.zipHarness`.
 
-import { buildZip, formats, type Sizes } from "./harness.ts";
+import { buildZip, formats, readAhead, type Sizes } from "./harness.ts";
 
 function toBase64(bytes: Uint8Array): string {
   let s = "";
@@ -13,6 +13,7 @@ function toBase64(bytes: Uint8Array): string {
 
 const harness = {
   formats,
+  readAhead,
   async zip(sizes: Sizes, viaFiles: boolean, compress = true) {
     const t0 = performance.now();
     const bytes = await buildZip(sizes, { viaFiles, compress });

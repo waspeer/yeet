@@ -12,8 +12,13 @@
 // short peak between samples is missed), and in Playwright's engines, whose
 // instrumentation copies request bodies (docs/design/browser-upload.md,
 // "Measurement traps"): an upper bound for the page, not Safari's numbers.
+//
+// YEET_E2E_MEASURE_MBPS=<n> limits the upload to n MB/s (a TCP proxy in
+// front of the server). Without it the server takes the zip as fast as it is
+// made, which hides anything that piles up behind a slow uplink.
 
 import { execFile } from "node:child_process";
+import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -26,11 +31,69 @@ import {
   MiB,
   randomFile,
   shareLink,
+  server,
   silentWavFile,
-  test,
+  test as base,
 } from "../../lib/index.js";
 
 const run = promisify(execFile);
+
+const MBPS = Number(process.env.YEET_E2E_MEASURE_MBPS) || 0;
+
+/** A proxy to the test server that passes on at most `mbps` MB/s of what clients send, in all. */
+async function slowProxy(mbps: number) {
+  const target = new URL(server.baseURL);
+  const sockets = new Set<Socket>();
+  const waiting = new Set<Socket>();
+  const perTick = (mbps * 1e6) / 50;
+  let budget = perTick;
+  const timer = setInterval(() => {
+    budget = Math.min(budget + perTick, perTick);
+    for (const socket of waiting) {
+      if (budget <= 0) break;
+      waiting.delete(socket);
+      socket.resume();
+    }
+  }, 20);
+  const proxy = createServer((client) => {
+    const upstream = connect(Number(target.port), target.hostname);
+    for (const [socket, other] of [
+      [client, upstream],
+      [upstream, client],
+    ] as const) {
+      sockets.add(socket);
+      socket.on("error", () => other.destroy());
+      socket.on("close", () => (sockets.delete(socket), waiting.delete(socket), other.destroy()));
+    }
+    upstream.pipe(client);
+    client.on("data", (chunk) => {
+      upstream.write(chunk);
+      budget -= chunk.length;
+      if (budget <= 0) {
+        client.pause();
+        waiting.add(client);
+      }
+    });
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  return {
+    url: `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`,
+    async close() {
+      clearInterval(timer);
+      for (const socket of sockets) socket.destroy();
+      await new Promise((resolve) => proxy.close(resolve));
+    },
+  };
+}
+
+const test = base.extend({
+  baseURL: async ({ baseURL }, use) => {
+    if (!MBPS) return use(baseURL);
+    const proxy = await slowProxy(MBPS);
+    await use(proxy.url);
+    await proxy.close();
+  },
+});
 
 /**
  * RSS in KiB of every process below `root` (not `root` itself), plus every
@@ -126,7 +189,7 @@ for (const kind of ["compressed", "stored", "single"] as const) {
     const after = await rssNow();
     const { size } = await downloadSha256(url);
     const report =
-      `${browserName} ${kind} 1 GiB ${kind === "single" ? "file" : "folder"}: ${seconds.toFixed(1)} s, zip ${size} bytes; ` +
+      `${browserName} ${kind} 1 GiB ${kind === "single" ? "file" : "folder"}: ${MBPS ? `at most ${MBPS} MB/s, ` : ""}${seconds.toFixed(1)} s, zip ${size} bytes; ` +
       `RSS of ${after.processes} browser processes: before ${MiBof(before.kib)} MiB, ` +
       `peak ${MiBof(peak.kib)} MiB (+${MiBof(peak.kib - before.kib)}), ` +
       `10 s after ${MiBof(after.kib)} MiB; largest at the peak: ${peak.largest} MiB`;
