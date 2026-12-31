@@ -3,7 +3,8 @@
 // with every reader, compare the result with the archive's manifest, and run
 // check.py (the structural oracle) on each archive. Writes results.json and
 // summary.md to --results and exits 1 if anything failed that is not listed
-// in expected-failures.json, or if a listed failure did not happen.
+// in expected-failures.json, or if a listed failure did not happen. A control
+// archive (make-control.py) is extracted and reported, but never fails the run.
 //
 //   node e2e/zip/windows/run-readers.mjs --archives <dir> --results <dir>
 //        [--work <dir>] [--readers a,b] [--expected <file>] [--label <text>]
@@ -129,7 +130,9 @@ const READERS = {
     extract: (zip, dest) => [
       powershell,
       ["-NoProfile", "-NonInteractive", "-Command", expandCommand],
-      { YEET_ZIP: zip, YEET_DEST: dest },
+      // Without PowerShell 7's module path, or 5.1 loads 7's Expand-Archive,
+      // which calls a .NET method the .NET Framework does not have.
+      { YEET_ZIP: zip, YEET_DEST: dest, PSModulePath: undefined },
     ],
   },
   tar: {
@@ -389,7 +392,10 @@ async function main() {
           });
         problems.push(...(await compare(a.expect, dest)));
       }
-      results.push(judge({ archive: info.name, reader: r, ms, problems, output }, expectedList));
+      const result = judge({ archive: info.name, reader: r, ms, problems, output }, expectedList);
+      // A control (make-control.py) is not a yeet zip: reported, never failing the run.
+      if (info.control && result.status === "FAIL") result.status = "CONTROL";
+      results.push(result);
       await rm(dest, RM);
       const last = results.at(-1);
       console.log(
@@ -406,7 +412,8 @@ async function main() {
             .join("\n"),
         );
     }
-    // The structural oracle, on the archive itself.
+    // The structural oracle, on the archive itself: it checks zip.ts's own rules.
+    if (info.control) continue;
     const c = await run(
       python,
       ["-I", "-X", "utf8", CHECK_PY, zip, join(archivesDir, info.manifest)],
@@ -505,7 +512,7 @@ function judge(result, expectedList) {
   };
 }
 
-const ICON = { PASS: "✅ pass", XFAIL: "⚠️ expected", FAIL: "❌ FAIL" };
+const ICON = { PASS: "✅ pass", XFAIL: "⚠️ expected", FAIL: "❌ FAIL", CONTROL: "🔎 fails too" };
 const cell = (s) => String(s).replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 
 function summary(label, index, readers, versions, results, unused) {
