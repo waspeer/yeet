@@ -20,17 +20,21 @@ export interface Recorded {
  * A stand-in yeet server with a tiny part size. `onRequest` may act on a
  * request (change a file, hold the answer) and return a status to send
  * instead of the normal answer. Uploads are named up1, up2, … in the order
- * they are created.
+ * they are created. `beforeBody` may hold a part back: its body is not read
+ * (so the sender is throttled) until it resolves.
  */
 export async function standIn(
   partSize: number,
   onRequest?: (
     r: Recorded,
   ) => Promise<number | "hold" | undefined | void> | number | "hold" | undefined | void,
+  beforeBody?: (partNumber: number) => Promise<void>,
 ) {
   const requests: Recorded[] = [];
   let created = 0;
-  const srv = createServer((req: IncomingMessage, res: ServerResponse) => {
+  const srv = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    const partNumber = req.url!.match(/\/parts\/(\d+)$/)?.[1];
+    if (beforeBody && partNumber) await beforeBody(Number(partNumber));
     const chunks: Buffer[] = [];
     req.on("data", (c: Buffer) => chunks.push(c));
     req.on("error", () => {});

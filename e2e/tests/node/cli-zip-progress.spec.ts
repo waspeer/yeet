@@ -7,13 +7,16 @@
 //   with wide CJK and emoji names);
 // - the percentage never goes backwards: not when a part fails and is
 //   retried (its bytes were counted, then taken back), and not when a zip's
-//   compression ratio changes from file to file.
+//   compression ratio changes from file to file;
+// - the percentage of a zip made while it uploads follows the upload, not
+//   how far the zip has read ahead.
 
 import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
   CLI_PRELOAD,
+  eventually,
   expect,
   fileWith,
   KiB,
@@ -34,13 +37,17 @@ test.skip(process.platform !== "darwin", "uses macOS script(1) for a pseudo-term
  * Run `yeet <args>` against `s` on a pseudo-terminal `cols` columns wide
  * (set with stty before the CLI starts; `later` is a shell command run a
  * second later, e.g. another stty). Returns the exit code and everything
- * written to the terminal.
+ * written to the terminal; `onOutput` gets what was written so far.
  */
 async function onTerminal(
   s: StandIn,
   cols: number,
   args: string[],
-  { later = "", env = {} }: { later?: string; env?: Record<string, string> } = {},
+  {
+    later = "",
+    env = {},
+    onOutput = () => {},
+  }: { later?: string; env?: Record<string, string>; onOutput?: (all: string) => void } = {},
 ) {
   const home = await newConfigHome();
   const childEnv: Record<string, string | undefined> = {
@@ -81,7 +88,7 @@ async function onTerminal(
     },
   );
   let out = "";
-  child.stdout.setEncoding("utf-8").on("data", (c: string) => (out += c));
+  child.stdout.setEncoding("utf-8").on("data", (c: string) => onOutput((out += c)));
   try {
     const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
     return { code, out };
@@ -328,6 +335,73 @@ test.describe("yeet upload: the percentage never goes backwards", () => {
       expect(code, out).toBe(0);
       expect(out).not.toContain("temporary file");
       expectMonotonic(out);
+    } finally {
+      await s.close();
+    }
+  });
+});
+
+test.describe("yeet upload: the percentage of a compressed zip follows the upload", () => {
+  // With Duplex.toWeb() as Node 20 and 22 have it, which hid a zip that read
+  // everything ahead (docs/design/zip.md, "Backpressure").
+  const env = { ...UNTHROTTLED, YEET_STUB_OLD_TOWEB: "1" };
+
+  test("it does not run ahead while most of the zip is still unsent", async ({ tmp }) => {
+    test.setTimeout(60_000);
+    const root = join(tmp, "noise");
+    await mkdir(root);
+    await randomFile(root, 64 * MiB, "take.bin");
+    // The server takes parts 1 to 8 (of 65), then nothing until `open()`.
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    let waiting = 0;
+    const s = await standIn(MiB, undefined, async (n) => {
+      if (n <= 8) return;
+      waiting++;
+      await gate;
+    });
+    try {
+      let soFar = "";
+      const running = onTerminal(s, 80, ["upload", root], {
+        env,
+        onOutput: (all) => (soFar = all),
+      });
+      await eventually(() => waiting === 3, { message: "three parts waiting" });
+      await sleep(2000);
+      const seen = percentages(soFar).upload.at(-1)!;
+      open();
+      const { code, out } = await running;
+      expect(code, out).toBe(0);
+      // 8 parts of 64 MiB are 12%. The three that wait may be counted (17%),
+      // as they go into the socket, and the zip has read up to 5 MiB ahead (25%).
+      expect(seen, out).toBeGreaterThanOrEqual(12);
+      expect(seen, out).toBeLessThanOrEqual(25);
+      expect(percentages(out).upload.at(-1)).toBe(100);
+    } finally {
+      open();
+      await s.close();
+    }
+  });
+
+  test("it counts what the uploaded bytes hold, not their share of the zip so far", async ({
+    tmp,
+  }) => {
+    // 36 MB of text becomes about 160 KB of zip, then 6 MiB of noise. The
+    // first 256 KiB uploaded hold all of the text: 85% of the input. As a
+    // share of the first part (2 MiB) they would be about 12%.
+    const root = join(tmp, "mixed");
+    await mkdir(root);
+    await fileWith(root, "a.txt", "yeet ".repeat(7_200_000));
+    await randomFile(root, 6 * MiB, "b.bin");
+    const s = await standIn(2 * MiB, slowParts(60));
+    try {
+      const { code, out } = await onTerminal(s, 80, ["upload", root], { env });
+      expect(code, out).toBe(0);
+      expect(out).not.toContain("temporary file");
+      const seen = percentages(out).upload;
+      expect(seen[0], seen.join(" → ")).toBeGreaterThanOrEqual(80);
+      expect(seen[0], seen.join(" → ")).toBeLessThan(100);
+      expect(seen.at(-1)).toBe(100);
     } finally {
       await s.close();
     }
