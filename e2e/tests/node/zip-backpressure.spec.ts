@@ -107,6 +107,56 @@ test.describe("the CLI's zip options", () => {
   });
 });
 
+test.describe("the zlib stream behind the CLI's compressor", () => {
+  const real = Object.getOwnPropertyDescriptor(zlib, "createDeflateRaw")!;
+  let deflate: zlib.DeflateRaw;
+  test.beforeAll(() => {
+    Object.defineProperty(zlib, "createDeflateRaw", {
+      ...real,
+      value: (options: zlib.ZlibOptions) => (deflate = real.value(options)),
+    });
+  });
+  test.afterAll(() => {
+    Object.defineProperty(zlib, "createDeflateRaw", real);
+  });
+
+  test("is destroyed when the output is cancelled, and a source that waits is cancelled", async () => {
+    let cancelled = false;
+    const source = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const output = source.pipeThrough(cliZipOptions(false).deflateRaw!());
+    await sleep(20);
+    await output.cancel();
+    expect(deflate.destroyed).toBe(true);
+    await eventually(() => cancelled, { message: "the source cancelled" });
+  });
+
+  test("is destroyed when the source fails", async () => {
+    const stream = () =>
+      new ReadableStream<Uint8Array>({
+        pull() {
+          throw new Error("the disk is gone");
+        },
+      });
+    await expect(
+      drain(zip.createZip([{ path: "a.bin", stream }], cliZipOptions(false))),
+    ).rejects.toThrow("the disk is gone");
+    expect(deflate.destroyed).toBe(true);
+  });
+
+  test("fails both sides with its own error, also while neither waits", async () => {
+    const { readable, writable } = cliZipOptions(false).deflateRaw!();
+    const writer = writable.getWriter();
+    const closed = expect(writer.closed).rejects.toThrow("zlib broke");
+    deflate.destroy(new Error("zlib broke"));
+    await closed;
+    await expect(readable.getReader().read()).rejects.toThrow("zlib broke");
+  });
+});
+
 test("the CLI's zip is byte for byte the one Duplex.toWeb(zlib) made", async () => {
   const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
   const options = cliZipOptions(false);
@@ -149,6 +199,7 @@ test("yeet upload reads no further than the parts it holds, while the server tak
     open();
     const result = await running;
     // Three parts of 1 MiB in flight, and none being cut.
+    expect(read).toBeGreaterThanOrEqual(3 * MiB - 64 * 1024);
     expect(read).toBeLessThanOrEqual(3 * MiB + READ_AHEAD);
     expectExitCode(result, 0);
     expect(s.completes()).toHaveLength(1);
